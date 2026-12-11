@@ -543,6 +543,7 @@ app.post("/api/monitored-groups", isAdmin, (req, res) => {
     data.groupSubject = data.groups.find(group => group.id === targetGroupJid)?.subject || GROUP_NAME;
   }
   data.monitoredGroupJids = [...new Set(selected.filter(id => valid.has(id) && id !== data.groupJid))];
+  data.groupSettingsInitialized = true;
   saveData();
   res.json({ ok: true, groupSubject: data.groupSubject || null, monitoredGroupJids: data.monitoredGroupJids });
 });
@@ -616,6 +617,15 @@ async function startWhatsApp() {
         return;
       }
       data.groups = Object.values(groups).map(g => ({ id: g.id, subject: g.subject || "İsimsiz grup" }));
+      console.log("WhatsApp grup listesi yüklendi:", data.groups.length, "grup. Hedef grup araması:", GROUP_NAME);
+      // Yeni kalıcı veri alanı boşsa kaynak grupları varsayılan olarak izle.
+      if (!data.groupSettingsInitialized && data.monitoredGroupJids.length === 0) {
+        data.monitoredGroupJids = data.groups
+          .filter(group => normalize(group.subject) !== normalize(GROUP_NAME))
+          .map(group => group.id);
+        data.groupSettingsInitialized = true;
+        console.log("İlk kurulum: hedef dışındaki tüm katılınmış gruplar kaynak olarak etkinleştirildi:", data.monitoredGroupJids.length);
+      }
       // Preserve the explicitly selected target JID across reconnects.
       // Never replace it by a name-based guess or clear it when metadata is temporarily missing.
       const savedTarget = data.groupJid
@@ -632,7 +642,7 @@ async function startWhatsApp() {
       } else if (data.groupJid) {
         console.log("Kayıtlı hedef grup geçici olarak listede yok; hedef JID korunuyor:", data.groupJid);
       } else {
-        console.log("Hedef grup seçilmedi. Yönetim panelinden hedef grup seç:", GROUP_NAME);
+        console.error("HEDEF GRUP BULUNAMADI:", GROUP_NAME, "| Bot hesabı bu gruba katılmalı. Mevcut gruplar:", data.groups.map(g => g.subject).join(" | "));
       }
       saveData();
     }
