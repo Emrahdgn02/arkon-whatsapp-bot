@@ -151,6 +151,11 @@ app.get("/admin-logout", (req, res) => {
   res.redirect(303, "/?login=1");
 });
 
+app.get("/admin-login", (req, res) => {
+  res.setHeader("Set-Cookie", "arkon_admin=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
+  res.redirect(303, "/?login=1");
+});
+
 app.get("/", (req, res) => {
   res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   if (!hasAdminSession(req)) return res.type("html").send('<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARKON Giriş</title><body style="font:16px Arial;background:#0d121b;color:#eef2f8;max-width:420px;margin:15vh auto;padding:20px"><h1 style="color:#9bbcff">ARKON</h1><p>Yönetim paneline giriş</p><form method="post" action="/admin-login"><input name="password" type="password" required autofocus autocomplete="current-password" placeholder="Yönetici şifresi" style="padding:14px;width:92%;margin:8px 0;background:#151e2c;color:white;border:1px solid #344158;border-radius:8px"><button type="submit" style="padding:13px 20px;background:#356bd6;color:white;border:0;border-radius:8px;width:100%">Giriş yap</button></form></body></html>');
