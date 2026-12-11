@@ -123,7 +123,8 @@ async function saveGroups(){
 });
 
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
-app.get("/api/data", isAdmin, (req, res) => res.json(data));\napp.get("/api/qr", isAdmin, (req, res) => res.json({ qr: currentQrDataUrl, connected: whatsappConnected }));
+app.get("/api/data", isAdmin, (req, res) => res.json(data));
+app.get("/api/qr", isAdmin, (req, res) => res.json({ qr: currentQrDataUrl, connected: whatsappConnected }));
 app.post("/api/monitored-groups", isAdmin, (req, res) => {
   const selected = Array.isArray(req.body?.groupJids) ? req.body.groupJids : [];
   const valid = new Set(data.groups.map(group => group.id));
