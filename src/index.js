@@ -216,6 +216,34 @@ function getQuotedMessageId(message) {
   return [content.extendedTextMessage, content.imageMessage, content.videoMessage, content.documentMessage].map(item => item?.contextInfo?.stanzaId).find(Boolean) || null;
 }
 
+function assignNextLead(job) {
+  if (!job) return null;
+  const waiting = data.leadRequests.filter(item => item.jobId === job.id && item.status === "BEKLIYOR").sort((a,b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+  const next = waiting[0];
+  if (!next) {
+    job.status = "SIRADA_YOK";
+    job.assignedDriver = null;
+    job.updatedAt = new Date().toISOString();
+    saveData();
+    return null;
+  }
+  const now = new Date().toISOString();
+  next.status = "ATANDI";
+  next.assignedAt = now;
+  job.status = "ATANDI";
+  job.assignedAt = now;
+  job.updatedAt = now;
+  job.assignedDriver = { name: next.name || "Şoför", phone: next.phone || "", senderJid: next.senderJid || "" };
+  const driver = data.drivers[next.driverKey] || (next.phone ? data.drivers[next.phone] : null);
+  if (driver) { driver.status = "DOLU"; driver.updatedAt = now; }
+  data.events.unshift({ at: now, type: "OTOMATİK İŞ ATANDI", phone: next.phone || "", name: next.name || "Şoför", jobId: job.id });
+  saveData();
+  if (activeSocket && job.targetGroupJid && next.senderJid) {
+    activeSocket.sendMessage(job.targetGroupJid, { text: "✅ İŞ ATANDI: " + (next.name || "Şoför") + "\\n" + (job.raw || "") + "\\nİş size atanmıştır.", mentions: next.phone ? [next.phone + "@s.whatsapp.net"] : [] }).catch(error => console.error("Atama bildirimi gönderilemedi:", error?.message || error));
+  }
+  return next;
+}
+
 function hasAdminSession(req) {
   const cookie = (req.headers.cookie || "").split(";").map(x => x.trim()).find(x => x.startsWith("arkon_admin="));
   const value = cookie ? cookie.slice("arkon_admin=".length) : "";
@@ -263,13 +291,13 @@ app.get("/admin-login", (req, res) => {
 });
 
 app.get("/panel.js", isAdmin, (req, res) => {
-  res.type("application/javascript").send("let currentData=null;\nfunction el(id){return document.getElementById(id);}\nfunction renderDashboard(){\n if(!currentData)return;\n const jobs=currentData.jobs||[], drivers=Object.values(currentData.drivers||{});\n const today=new Date().toISOString().slice(0,10);\n el('connection').textContent=currentData.botConnected?'BAĞLI':'BAĞLI DEĞİL';\n el('connection').className=currentData.botConnected?'good':'bad';\n el('totalJobs').textContent=jobs.length;\n el('todayJobs').textContent=jobs.filter(j=>(j.createdAt||'').slice(0,10)===today).length;\n el('freeDrivers').textContent=drivers.filter(d=>d.status==='BOŞ').length;\n el('busyDrivers').textContent=drivers.filter(d=>d.status==='DOLU').length;\n renderJobs();\n renderLeads();\n el('driversList').innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(d=>\n  '<div class=\"item\"><b>'+safe(d.name||'Sürücü')+'</b> <span class=\"pill\">'+safe(d.status||'BİLİNMİYOR')+'</span><br><span class=\"muted\">'+safe(d.district||'Konum yok')+' · '+safe(d.phone||'')+'</span><br><button onclick=\"setDriverStatus(\\''+safe(d.phone)+'\\',\\'BOŞ\\')\">BOŞ yap</button><button class=\"secondary\" onclick=\"setDriverStatus(\\''+safe(d.phone)+'\\',\\'DOLU\\')\">DOLU yap</button></div>'\n ).join(''):'Henüz sürücü kaydı yok.';\n}\nfunction safe(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}\nfunction renderLeads(){
+  res.type("application/javascript").send("let currentData=null;\nfunction el(id){return document.getElementById(id);}\nfunction renderDashboard(){\n if(!currentData)return;\n const jobs=currentData.jobs||[], drivers=Object.values(currentData.drivers||{});\n const today=new Date().toISOString().slice(0,10);\n el('connection').textContent=currentData.botConnected?'BAĞLI':'BAĞLI DEĞİL';\n el('connection').className=currentData.botConnected?'good':'bad';\n el('totalJobs').textContent=jobs.length;\n el('todayJobs').textContent=jobs.filter(j=>(j.createdAt||'').slice(0,10)===today).length;\n el('freeDrivers').textContent=drivers.filter(d=>d.status==='BOŞ').length;\n el('busyDrivers').textContent=drivers.filter(d=>d.status==='DOLU').length;\n renderJobs();\n renderLeads();\n el('driversList').innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(d=>\n  '<div class=\"item\"><b>'+safe(d.name||'Sürücü')+'</b> <span class=\"pill\">'+safe(d.status||'BİLİNMİYOR')+'</span><br><span class=\"muted\">'+safe(d.district||'Konum yok')+' · '+safe(d.phone||'')+'</span><br><button onclick=\"setDriverStatus(\\''+safe(d.phone)+'\\',\\'BOŞ\\')\">BOŞ yap</button><button class=\"secondary\" onclick=\"setDriverStatus(\\''+safe(d.phone)+'\\',\\'DOLU\\')\">DOLU yap</button></div>'\n ).join(''):'Henüz sürücü kaydı yok.';\n}\nfunction safe(v){return String(v??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}\nfunction renderLeads(){
  if(!currentData)return;
  const leads=(currentData.leadRequests||[]).slice(0,60);
  el('leadsList').innerHTML=leads.length?leads.map(l=>{
   const phone=String(l.phone||'').replace(/\D/g,'');
   const contact=phone?'<a style="color:#9bbcff" href="https://wa.me/'+safe(phone)+'" target="_blank" rel="noopener">WhatsApp ile ulaş</a>':'<span class="muted">Numara WhatsApp tarafından paylaşılmadı</span>';
-  const action=l.status==='ATANDI'?'<span class="pill">İŞ ATANDI</span>':'<button onclick="assignLead(\\''+safe(l.id)+'\\')">Şoföre ata</button>';
+  const action=l.status==='ATANDI'?'<span class="pill">İŞ ATANDI</span>':'<span class="pill">YEDEK SIRADA</span>';
   return '<div class="item"><b>'+safe(l.name||'İsimsiz şoför')+'</b> '+action+'<br><span class="muted">'+safe(l.job||'İlan bilgisi yok')+'</span><br><span>'+safe(l.phone||'Numara yok')+'</span> · '+contact+'<br><span class="muted">'+safe(l.createdAt?new Date(l.createdAt).toLocaleString('tr-TR'):'Tarih yok')+'</span></div>';
  }).join(''):'Henüz V ile talep edilen iş yok.';
 }
@@ -279,7 +307,14 @@ async function assignLead(leadId){
  el('out').textContent=r.ok?'İş şoföre atandı.':(result.error||'Atama yapılamadı.');
  if(r.ok)loadData();
 }
-function renderJobs(){\n if(!currentData)return;\n const q=(el('jobSearch')?.value||'').toLocaleLowerCase('tr-TR');\n const jobs=(currentData.jobs||[]).filter(j=>[j.origin,j.destination,j.price,j.sourceGroup,j.raw].join(' ').toLocaleLowerCase('tr-TR').includes(q)).slice(0,30);\n el('jobsList').innerHTML=jobs.length?jobs.map(j=>\n  '<div class=\"item\"><b>'+safe(j.origin||'Çıkış belirtilmedi')+' → '+safe(j.destination||'Varış belirtilmedi')+'</b> <span class=\"pill\">'+safe(j.price||'Ücret yok')+'</span><br><span class=\"muted\">'+safe(j.sourceGroup||'Hedef grup')+' · '+safe(j.createdAt?new Date(j.createdAt).toLocaleString('tr-TR'):'Tarih yok')+'</span><div>'+safe((j.raw||'').slice(0,260))+'</div></div>'\n ).join(''):'Aramayla eşleşen ilan yok.';\n}\nasync function loadQr(){\n const r=await fetch(\"/api/qr\",{credentials:\"same-origin\",cache:\"no-store\"});\n if(!r.ok){document.getElementById(\"out\").textContent=await r.text();return;}\n const d=await r.json(); const box=document.getElementById(\"qrbox\");\n box.innerHTML=d.connected?\"<p>WhatsApp zaten bağlı.</p>\":(d.qr?'<img alt=\"WhatsApp QR kodu\" style=\"width:280px;max-width:100%;background:white;padding:10px;border-radius:8px\" src=\"'+d.qr+'\"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':\"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>\");\n}\nasync function loadData(){\n try {\n document.getElementById('out').textContent='Veriler sunucudan alınıyor...';\n const r=await fetch('/api/data',{credentials:'same-origin',cache:'no-store'});\n if(!r.ok){document.getElementById('out').textContent=await r.text();return;}\n currentData=await r.json();\n renderDashboard();\n const targetSelect=document.getElementById('targetGroup'); targetSelect.innerHTML='';\n const groups=currentData.groups||[];\n const inferred=(groups.find(g=>g.id===currentData.groupJid))?.id||'';\n groups.forEach(g=>{const option=document.createElement('option');option.value=g.id;option.textContent=g.subject;targetSelect.append(option);});\n targetSelect.value=inferred;\n const root=document.getElementById('groups'); root.innerHTML='';\n groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{\n  const label=document.createElement('label'); label.style.display='block'; label.style.padding='8px';\n  const cb=document.createElement('input'); cb.type='checkbox'; cb.value=g.id; cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);\n  label.append(cb,document.createTextNode(' '+g.subject)); root.append(label);\n });\n targetSelect.onchange=()=>{root.innerHTML='';groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{const label=document.createElement('label');label.style.display='block';label.style.padding='8px';const cb=document.createElement('input');cb.type='checkbox';cb.value=g.id;cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);label.append(cb,document.createTextNode(' '+g.subject));root.append(label);});};\n document.getElementById('out').textContent='Botun bulunduğu grup sayısı: '+groups.length+' | Seçili kaynak grup: '+(currentData.monitoredGroupJids||[]).length;\n } catch(error) {\n  document.getElementById('out').textContent='Panel yüklenemedi: '+(error?.message||error)+' — tekrar dene.';\n }\n}\nasync function saveGroups(){\n const groupJids=[...document.querySelectorAll('#groups input:checked')].map(x=>x.value);\n const targetGroupJid=document.getElementById('targetGroup').value;\n const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({groupJids,targetGroupJid})});\n document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();\n}\nasync function setDriverStatus(phone,status){\n const r=await fetch('/api/driver-status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone,status})});\n const result=await r.json().catch(()=>({error:'İşlem başarısız'}));\n document.getElementById('out').textContent=r.ok?'Sürücü durumu güncellendi: '+phone+' → '+status:(result.error||'İşlem başarısız');\n if(r.ok) loadData();\n}\nwindow.addEventListener('error',event=>{\n const out=document.getElementById('out');\n if(out) out.textContent='Panel JavaScript hatası: '+(event.message||'bilinmeyen hata');\n});\nwindow.addEventListener('unhandledrejection',event=>{\n const out=document.getElementById('out');\n if(out) out.textContent='Panel işlem hatası: '+(event.reason?.message||event.reason||'bilinmeyen hata');\n});\nloadData();");
+function renderJobs(){\n if(!currentData)return;\n const q=(el('jobSearch')?.value||'').toLocaleLowerCase('tr-TR');\n const jobs=(currentData.jobs||[]).filter(j=>[j.origin,j.destination,j.price,j.sourceGroup,j.raw].join(' ').toLocaleLowerCase('tr-TR').includes(q)).slice(0,30);\n el('jobsList').innerHTML=jobs.length?jobs.map(j=>\n  '<div class=\"item\"><b>'+safe(j.origin||'Çıkış belirtilmedi')+' → '+safe(j.destination||'Varış belirtilmedi')+'</b> <span class=\"pill\">'+safe(j.price||'Ücret yok')+'</span><br><span class=\"muted\">'+safe(j.sourceGroup||'Hedef grup')+' · '+safe(j.createdAt?new Date(j.createdAt).toLocaleString('tr-TR'):'Tarih yok')+'</span><div>'+safe((j.raw||'').slice(0,260))+'</div></div>'\n ).join(''):'Aramayla eşleşen ilan yok.';\n}\nasync function loadQr(){\n const r=await fetch(\"/api/qr\",{credentials:\"same-origin\",cache:\"no-store\"});\n if(!r.ok){document.getElementById(\"out\").textContent=await r.text();return;}\n const d=await r.json(); const box=document.getElementById(\"qrbox\");\n box.innerHTML=d.connected?\"<p>WhatsApp zaten bağlı.</p>\":(d.qr?'<img alt=\"WhatsApp QR kodu\" style=\"width:280px;max-width:100%;background:white;padding:10px;border-radius:8px\" src=\"'+d.qr+'\"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':\"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>\");\n}\nasync function registerDriver(){
+ const name=el('driverName').value.trim(),phone=el('driverPhone').value.trim();
+ const r=await fetch('/api/register-driver',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,phone})});
+ const result=await r.json().catch(()=>({error:'Kayıt yapılamadı'}));
+ el('out').textContent=r.ok?'Şoför kaydedildi.':(result.error||'Kayıt yapılamadı.');
+ if(r.ok){el('driverName').value='';el('driverPhone').value='';loadData();}
+}
+async function loadData(){\n try {\n document.getElementById('out').textContent='Veriler sunucudan alınıyor...';\n const r=await fetch('/api/data',{credentials:'same-origin',cache:'no-store'});\n if(!r.ok){document.getElementById('out').textContent=await r.text();return;}\n currentData=await r.json();\n renderDashboard();\n const targetSelect=document.getElementById('targetGroup'); targetSelect.innerHTML='';\n const groups=currentData.groups||[];\n const inferred=(groups.find(g=>g.id===currentData.groupJid))?.id||'';\n groups.forEach(g=>{const option=document.createElement('option');option.value=g.id;option.textContent=g.subject;targetSelect.append(option);});\n targetSelect.value=inferred;\n const root=document.getElementById('groups'); root.innerHTML='';\n groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{\n  const label=document.createElement('label'); label.style.display='block'; label.style.padding='8px';\n  const cb=document.createElement('input'); cb.type='checkbox'; cb.value=g.id; cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);\n  label.append(cb,document.createTextNode(' '+g.subject)); root.append(label);\n });\n targetSelect.onchange=()=>{root.innerHTML='';groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{const label=document.createElement('label');label.style.display='block';label.style.padding='8px';const cb=document.createElement('input');cb.type='checkbox';cb.value=g.id;cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);label.append(cb,document.createTextNode(' '+g.subject));root.append(label);});};\n document.getElementById('out').textContent='Botun bulunduğu grup sayısı: '+groups.length+' | Seçili kaynak grup: '+(currentData.monitoredGroupJids||[]).length;\n } catch(error) {\n  document.getElementById('out').textContent='Panel yüklenemedi: '+(error?.message||error)+' — tekrar dene.';\n }\n}\nasync function saveGroups(){\n const groupJids=[...document.querySelectorAll('#groups input:checked')].map(x=>x.value);\n const targetGroupJid=document.getElementById('targetGroup').value;\n const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({groupJids,targetGroupJid})});\n document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();\n}\nasync function setDriverStatus(phone,status){\n const r=await fetch('/api/driver-status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone,status})});\n const result=await r.json().catch(()=>({error:'İşlem başarısız'}));\n document.getElementById('out').textContent=r.ok?'Sürücü durumu güncellendi: '+phone+' → '+status:(result.error||'İşlem başarısız');\n if(r.ok) loadData();\n}\nwindow.addEventListener('error',event=>{\n const out=document.getElementById('out');\n if(out) out.textContent='Panel JavaScript hatası: '+(event.message||'bilinmeyen hata');\n});\nwindow.addEventListener('unhandledrejection',event=>{\n const out=document.getElementById('out');\n if(out) out.textContent='Panel işlem hatası: '+(event.reason?.message||event.reason||'bilinmeyen hata');\n});\nloadData();");
 });
 
 app.get("/", (req, res) => {
@@ -317,7 +352,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 </div>
 <div class="panel"><h2>Şoför talepleri</h2><p class="muted">V yazan şoförler burada görünür. Atama için tek dokunuş yeterli.</p><div id="leadsList" class="muted">Henüz talep yok.</div></div>
 <details class="panel"><summary style="cursor:pointer;font-weight:700;color:#dce7fb">İş ilanları</summary><input id="jobSearch" placeholder="İlanlarda ara..." oninput="renderJobs()"><div id="jobsList" class="muted">Henüz veri yok.</div></details>
-<details class="panel"><summary style="cursor:pointer;font-weight:700;color:#dce7fb">Şoför listesi</summary><div id="driversList" class="muted">Henüz veri yok.</div></details>
+<details class="panel"><summary style="cursor:pointer;font-weight:700;color:#dce7fb">Şoför listesi / kayıt</summary><p><input id="driverName" placeholder="Şoför adı"><input id="driverPhone" placeholder="Telefon (05...)"><button onclick="registerDriver()">Şoförü kaydet</button></p><div id="driversList" class="muted">Henüz veri yok.</div></details>
 <details class="panel">
  <summary style="cursor:pointer;font-weight:700;color:#dce7fb">Grup aktarım ayarları</summary>
  <p class="muted">İşlerin alınacağı kaynak grupları ve aktarımın yapılacağı hedef grup.</p>
@@ -343,6 +378,15 @@ app.post("/api/driver-status", isAdmin, (req, res) => {
   data.events.unshift({ at: driver.updatedAt, type: status, phone, name: driver.name || "Sürücü", source: "Yönetim paneli" });
   saveData();
   res.json({ ok: true, phone, status });
+});
+app.post("/api/register-driver", isAdmin, (req, res) => {
+  const name = String(req.body?.name || "").trim().slice(0,80);
+  const phone = String(req.body?.phone || "").replace(/\\D/g, "").replace(/^0/, "90");
+  if (!name || phone.length < 10 || phone.length > 15) return res.status(400).json({ error: "Şoför adı ve geçerli telefon numarası gerekli." });
+  const old = data.drivers[phone] || {};
+  data.drivers[phone] = { ...old, name, phone, senderJid: old.senderJid || phone + "@s.whatsapp.net", status: old.status || "BOŞ", registered: true, updatedAt: new Date().toISOString() };
+  saveData();
+  res.json({ ok: true, driver: data.drivers[phone] });
 });
 app.post("/api/assign-job", isAdmin, (req, res) => {
   const leadId = String(req.body?.leadId || "");
@@ -583,7 +627,7 @@ async function startWhatsApp() {
         }
 
         const quotedMessageId = getQuotedMessageId(message);
-        if (/^v$/i.test(body) && quotedMessageId) {
+        if (quotedMessageId) {
           const requestedJob = data.jobs.find(item => item.forwardedMessageId === quotedMessageId && (!item.targetGroupJid || item.targetGroupJid === jid));
           if (requestedJob) {
             const participants = [message.key?.participantAlt, message.key?.participant].filter(Boolean);
@@ -591,28 +635,50 @@ async function startWhatsApp() {
             const senderJid = phoneJid || participants[0] || "";
             const phone = phoneJid ? phoneJid.split("@")[0] : "";
             const requestIdentity = senderJid || message.key?.id || "";
-            const duplicate = data.leadRequests.some(item => item.jobId === requestedJob.id && item.senderJid === requestIdentity);
-            if (!duplicate) {
-              const leadId = Date.now().toString() + "-" + Math.random().toString(36).slice(2, 8);
-              const driverKey = phone || ("jid:" + requestIdentity);
-              const existingDriver = data.drivers[driverKey] || {};
-              data.drivers[driverKey] = {
-                ...existingDriver,
-                phone: phone || existingDriver.phone || "",
-                senderJid: requestIdentity,
-                name: senderName || existingDriver.name || "Şoför",
-                status: existingDriver.status || "TALEPTE",
-                updatedAt: now,
-                lastRequestAt: now
-              };
-              data.leadRequests.unshift({ id: leadId, jobId: requestedJob.id, job: requestedJob.raw || "İlan", sourceGroup: requestedJob.sourceGroup || "Kaynak grup", name: senderName, phone, senderJid: requestIdentity, driverKey, status: "BEKLIYOR", createdAt: now, replyMessageId: message.key?.id || null });
-              data.leadRequests = data.leadRequests.slice(0, 2000);
-              saveData();
-              console.log("ARKON İŞ TALEBİ KAYDEDİLDİ:", JSON.stringify({ jobId: requestedJob.id, name: senderName, phone: phone || "WhatsApp numarası görünmüyor" }));
-            } else {
-              console.log("ARKON MÜKERRER İŞ TALEBİ ATLADI:", requestedJob.id, senderName);
+            const driverKey = phone || ("jid:" + requestIdentity);
+            const driver = data.drivers[driverKey] || (phone ? data.drivers[phone] : null);
+            if (/^v$/i.test(body)) {
+              if (!driver || !driver.registered) {
+                await sock.sendMessage(jid, { text: "Bu iş için önce şoförün ARKON paneline kaydedilmesi gerekiyor." });
+                continue;
+              }
+              const duplicate = data.leadRequests.some(item => item.jobId === requestedJob.id && item.senderJid === requestIdentity && ["ATANDI","BEKLIYOR"].includes(item.status));
+              if (!duplicate) {
+                const leadId = Date.now().toString() + "-" + Math.random().toString(36).slice(2, 8);
+                data.leadRequests.push({ id: leadId, jobId: requestedJob.id, job: requestedJob.raw || "İlan", sourceGroup: requestedJob.sourceGroup || "Kaynak grup", name: driver.name || senderName, phone: driver.phone || phone, senderJid: requestIdentity, driverKey, status: "BEKLIYOR", createdAt: now, replyMessageId: message.key?.id || null });
+                requestedJob.targetGroupJid = requestedJob.targetGroupJid || jid;
+                const occupied = data.leadRequests.some(item => item.jobId === requestedJob.id && item.status === "ATANDI");
+                saveData();
+                if (!occupied) {
+                  const assigned = assignNextLead(requestedJob);
+                  await sock.sendMessage(jid, { text: assigned ? "✅ İş otomatik olarak ilk talep eden şoföre atandı: " + assigned.name : "📥 Talebiniz yedek sıraya alındı." });
+                } else {
+                  await sock.sendMessage(jid, { text: "📥 Talebiniz yedek sıraya alındı." });
+                }
+              }
+              continue;
             }
-            continue;
+            if (/^(iptal|pas|alamam|gelemem|vazgectim|baska isi aldim)(\\b|$)/i.test(normalized)) {
+              const lead = data.leadRequests.find(item => item.jobId === requestedJob.id && item.senderJid === requestIdentity && ["ATANDI","BEKLIYOR"].includes(item.status));
+              if (lead) {
+                const wasAssigned = lead.status === "ATANDI";
+                lead.status = "IPTAL";
+                lead.cancelledAt = now;
+                const linkedDriver = data.drivers[lead.driverKey] || (lead.phone ? data.drivers[lead.phone] : null);
+                if (linkedDriver) { linkedDriver.status = "BOŞ"; linkedDriver.updatedAt = now; }
+                if (wasAssigned) {
+                  requestedJob.status = "BEKLIYOR";
+                  requestedJob.assignedDriver = null;
+                  requestedJob.assignedAt = null;
+                  const next = assignNextLead(requestedJob);
+                  await sock.sendMessage(jid, { text: next ? "↪️ Önceki şoför işi bıraktı. Sıradaki şoföre atandı: " + next.name : "⚠️ İş bırakıldı. Bekleyen başka şoför yok." });
+                } else {
+                  saveData();
+                  await sock.sendMessage(jid, { text: "Talebiniz yedek sırasından çıkarıldı." });
+                }
+              }
+              continue;
+            }
           }
         }
 
