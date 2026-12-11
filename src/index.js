@@ -6,6 +6,9 @@ const path = require("path");
 const express = require("express");
 const pino = require("pino");
 const qrcode = require("qrcode-terminal");
+const QRCode = require("qrcode");
+let currentQrDataUrl = null;
+let whatsappConnected = false;
 const {
   default: makeWASocket,
   useMultiFileAuthState,
@@ -96,10 +99,10 @@ pre{white-space:pre-wrap;background:#1c2431;padding:16px;border-radius:10px;over
 <h1>ARKON Yönetim Paneli</h1>
 <p>Yönetici şifresini girerek botun bulunduğu grupları görüntüle ve taranacak grupları seç.</p>
 <input id="pw" type="password" placeholder="Yönetici şifresi"> <button onclick="loadData()">Grupları getir</button>
-<div id="groups"></div><p><button onclick="saveGroups()">Seçimi kaydet</button></p><pre id="out">Henüz grup listesi yüklenmedi.</pre>
+<p><button onclick="loadQr()">WhatsApp QR kodunu göster</button></p><div id="qrbox"></div><div id="groups"></div><p><button onclick="saveGroups()">Seçimi kaydet</button></p><pre id="out">Henüz grup listesi yüklenmedi.</pre>
 <script>
 let currentData=null;
-async function loadData(){
+async function loadQr(){\n const r=await fetch("/api/qr",{headers:{"x-admin-password":document.getElementById("pw").value}});\n if(!r.ok){document.getElementById("out").textContent=await r.text();return;}\n const d=await r.json(); const box=document.getElementById("qrbox");\n box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");\n}\nasync function loadData(){
  const r=await fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}});
  if(!r.ok){document.getElementById('out').textContent=await r.text();return;}
  currentData=await r.json();
@@ -120,7 +123,7 @@ async function saveGroups(){
 });
 
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
-app.get("/api/data", isAdmin, (req, res) => res.json(data));
+app.get("/api/data", isAdmin, (req, res) => res.json(data));\napp.get("/api/qr", isAdmin, (req, res) => res.json({ qr: currentQrDataUrl, connected: whatsappConnected }));
 app.post("/api/monitored-groups", isAdmin, (req, res) => {
   const selected = Array.isArray(req.body?.groupJids) ? req.body.groupJids : [];
   const valid = new Set(data.groups.map(group => group.id));
