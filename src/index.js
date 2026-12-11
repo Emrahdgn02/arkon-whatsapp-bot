@@ -102,6 +102,11 @@ function parseJob(text) {
     job.origin = compact[1].trim();
     job.destination = compact[2].trim();
     job.price = compact[3].replace(/\s+/g, "");
+  } else if (lines.length >= 3 && /^\d[\d.,]*(?:\s*\+\s*\d[\d.,]*)*\s*\+?$/.test(lines[lines.length - 1])) {
+    // Çok satırlı ilan biçimi: çıkış, varış ve son satırda ücret (örn. 800+200).
+    job.origin = lines[0];
+    job.destination = lines[1];
+    job.price = lines[lines.length - 1].replace(/\s+/g, "");
   } else {
     const firstKey = normalize(firstLine);
     const isJob = ["is", "is var", "yeni is"].includes(firstKey);
@@ -176,6 +181,9 @@ function formatForwardedJob(raw, sourceGroup) {
 
   const details = cleaned.filter(line => {
     const n = normalize(line);
+    if (origin && n === normalize(origin)) return false;
+    if (destination && n === normalize(destination)) return false;
+    if (price && n.replace(/\s+/g, "") === normalize(price).replace(/\s+/g, "")) return false;
     if (origin && destination && n.includes(normalize(origin)) && n.includes(normalize(destination))) return false;
     if (/^(cikis|nereden|varis|nereye|ucret|fiyat)\s*[:=-]/.test(n)) return false;
     return true;
