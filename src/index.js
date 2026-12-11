@@ -102,23 +102,72 @@ app.get("/", (req, res) => {
 <html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ARKON Yönetim</title>
 <style>
-body{font:16px Arial,sans-serif;max-width:1000px;margin:30px auto;padding:0 16px;background:#10141c;color:#f2f4f8}
-h1{color:#8db5ff}input{padding:12px;width:min(90%,360px);border-radius:8px;border:0}
-button{padding:12px 16px;border:0;border-radius:8px;background:#356bd6;color:white}
-pre{white-space:pre-wrap;background:#1c2431;padding:16px;border-radius:10px;overflow:auto}
+*{box-sizing:border-box}body{font:15px Arial,sans-serif;max-width:1100px;margin:24px auto;padding:0 14px;background:#0d121b;color:#eef2f8}
+h1{color:#9bbcff;margin-bottom:6px}h2{font-size:18px;margin:4px 0 14px;color:#dce7fb}
+input,select{padding:11px;border-radius:8px;border:1px solid #344158;background:#151e2c;color:#fff;max-width:100%}
+button{padding:11px 15px;border:0;border-radius:8px;background:#356bd6;color:white;font-weight:600;margin:4px 3px 4px 0}
+button.secondary{background:#29364a}.muted{color:#9ba9bd;font-size:13px}
+.panel{background:#151e2c;border:1px solid #29364a;border-radius:12px;padding:15px;margin:14px 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:14px 0}
+.stat{background:#151e2c;border:1px solid #29364a;border-radius:12px;padding:14px}.stat b{display:block;font-size:25px;margin-top:8px;color:#fff}
+.item{padding:11px 0;border-bottom:1px solid #29364a}.item:last-child{border:0}
+.pill{display:inline-block;border-radius:20px;padding:4px 8px;background:#263750;color:#c9dcff;font-size:12px}
+.good{color:#8ee0ad}.bad{color:#ff9b9b}label.group{display:block;padding:7px;border-bottom:1px solid #29364a}
+pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;overflow:auto}
 </style>
 <h1>ARKON Yönetim Paneli</h1>
-<p>Yönetici şifresini girerek botun bulunduğu grupları görüntüle ve taranacak grupları seç.</p>
-<input id="pw" type="password" placeholder="Yönetici şifresi"> <button onclick="loadData()">Grupları getir</button>
-<p><button onclick="loadQr()">WhatsApp QR kodunu göster</button></p><div id="qrbox"></div>
-<p><b>Hedef grup:</b> <select id="targetGroup"><option value="">Önce grupları getir</option></select></p>
-<div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p><pre id="out">Henüz grup listesi yüklenmedi.</pre>
+<p class="muted">WhatsApp iş aktarımı ve sürücü yönetimi</p>
+<div class="panel">
+ <input id="pw" type="password" placeholder="Yönetici şifresi">
+ <button onclick="loadData()">Paneli yenile</button><button class="secondary" onclick="loadQr()">QR / bağlantı</button>
+ <div id="qrbox"></div>
+</div>
+<div class="cards">
+ <div class="stat">WhatsApp <b id="connection">Kontrol edilmedi</b></div>
+ <div class="stat">Toplam ilan <b id="totalJobs">-</b></div>
+ <div class="stat">Bugünkü ilan <b id="todayJobs">-</b></div>
+ <div class="stat">Müsait sürücü <b id="freeDrivers">-</b></div>
+</div>
+<div class="panel"><h2>Son iş ilanları</h2><input id="jobSearch" placeholder="İlanlarda ara..." oninput="renderJobs()"><div id="jobsList" class="muted">Henüz veri yok.</div></div>
+<div class="panel"><h2>Sürücü durumu</h2><div id="driversList" class="muted">Henüz veri yok.</div></div>
+<div class="panel">
+ <h2>Grup aktarım ayarları</h2>
+ <p class="muted">İşlerin alınacağı kaynak grupları ve aktarımın yapılacağı hedef grup.</p>
+ <p><b>Hedef grup:</b> <select id="targetGroup"><option value="">Önce grupları getir</option></select></p>
+ <div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
+</div>
+<pre id="out">Yönetici şifresini girip Paneli yenile.</pre>
 <script>
 let currentData=null;
+function el(id){return document.getElementById(id);}
+function renderDashboard(){
+ if(!currentData)return;
+ const jobs=currentData.jobs||[], drivers=Object.values(currentData.drivers||{});
+ const today=new Date().toISOString().slice(0,10);
+ el('connection').textContent=currentData.botConnected?'BAĞLI':'BAĞLI DEĞİL';
+ el('connection').className=currentData.botConnected?'good':'bad';
+ el('totalJobs').textContent=jobs.length;
+ el('todayJobs').textContent=jobs.filter(j=>(j.createdAt||'').slice(0,10)===today).length;
+ el('freeDrivers').textContent=drivers.filter(d=>d.status==='BOŞ').length;
+ renderJobs();
+ el('driversList').innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(d=>
+  '<div class="item"><b>'+safe(d.name||'Sürücü')+'</b> <span class="pill">'+safe(d.status||'BİLİNMİYOR')+'</span><br><span class="muted">'+safe(d.district||'Konum yok')+' · '+safe(d.phone||'')+'</span></div>'
+ ).join(''):'Henüz sürücü kaydı yok.';
+}
+function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function renderJobs(){
+ if(!currentData)return;
+ const q=(el('jobSearch')?.value||'').toLocaleLowerCase('tr-TR');
+ const jobs=(currentData.jobs||[]).filter(j=>[j.origin,j.destination,j.price,j.sourceGroup,j.raw].join(' ').toLocaleLowerCase('tr-TR').includes(q)).slice(0,30);
+ el('jobsList').innerHTML=jobs.length?jobs.map(j=>
+  '<div class="item"><b>'+safe(j.origin||'Çıkış belirtilmedi')+' → '+safe(j.destination||'Varış belirtilmedi')+'</b> <span class="pill">'+safe(j.price||'Ücret yok')+'</span><br><span class="muted">'+safe(j.sourceGroup||'Hedef grup')+' · '+safe(j.createdAt?new Date(j.createdAt).toLocaleString('tr-TR'):'Tarih yok')+'</span><div>'+safe((j.raw||'').slice(0,260))+'</div></div>'
+ ).join(''):'Aramayla eşleşen ilan yok.';
+}
 async function loadQr(){\n const r=await fetch("/api/qr",{headers:{"x-admin-password":document.getElementById("pw").value}});\n if(!r.ok){document.getElementById("out").textContent=await r.text();return;}\n const d=await r.json(); const box=document.getElementById("qrbox");\n box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");\n}\nasync function loadData(){
  const r=await fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}});
  if(!r.ok){document.getElementById('out').textContent=await r.text();return;}
  currentData=await r.json();
+ renderDashboard();
  const targetSelect=document.getElementById('targetGroup'); targetSelect.innerHTML='';
  const groups=currentData.groups||[];
  const inferred=(groups.find(g=>g.id===currentData.groupJid)||groups.find(g=>g.subject==='Karanlık Deniz'))?.id||'';
@@ -143,7 +192,7 @@ async function saveGroups(){
 });
 
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
-app.get("/api/data", isAdmin, (req, res) => res.json(data));
+app.get("/api/data", isAdmin, (req, res) => res.json({ ...data, botConnected: whatsappConnected }));
 app.get("/api/qr", isAdmin, (req, res) => res.json({ qr: currentQrDataUrl, connected: whatsappConnected }));
 app.post("/api/monitored-groups", isAdmin, (req, res) => {
   const selected = Array.isArray(req.body?.groupJids) ? req.body.groupJids : [];
