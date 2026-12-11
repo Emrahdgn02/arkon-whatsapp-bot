@@ -426,7 +426,7 @@ app.post("/api/driver-status", isAdmin, (req, res) => {
 });
 app.post("/api/register-driver", isAdmin, (req, res) => {
   const name = String(req.body?.name || "").trim().slice(0,80);
-  const phone = String(req.body?.phone || "").replace(/\\D/g, "").replace(/^0/, "90");
+  const phone = String(req.body?.phone || "").replace(/\D/g, "").replace(/^0/, "90");
   if (!name || phone.length < 10 || phone.length > 15) return res.status(400).json({ error: "Şoför adı ve geçerli telefon numarası gerekli." });
   const old = data.drivers[phone] || {};
   data.drivers[phone] = { ...old, name, phone, senderJid: old.senderJid || phone + "@s.whatsapp.net", status: old.status || "BOŞ", registered: true, updatedAt: new Date().toISOString() };
