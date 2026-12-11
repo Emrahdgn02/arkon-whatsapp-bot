@@ -347,29 +347,38 @@ async function startWhatsApp() {
         continue;
       }
 
-      // Process job posts only in the target group or explicitly selected source groups.
+      // Seçili kaynak gruplardaki tüm yazılı iş paylaşımlarını biçim filtresine takmadan hedefe aktar.
+      // Kaynak gruplar iş aktarım grupları olarak seçildiğinden her metin/caption paylaşımı korunur.
+      if (jid !== data.groupJid) {
+        const sourceGroup = data.groups.find(group => group.id === jid);
+        const fingerprint = crypto.createHash("sha256").update(jid + "|" + normalize(body)).digest("hex");
+        if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
+
+        const sourceJob = {
+          id: Date.now().toString(),
+          raw: body,
+          createdAt: now,
+          fingerprint,
+          groupJid: jid,
+          sourceGroup: sourceGroup?.subject || "Kaynak grup"
+        };
+        data.jobs.unshift(sourceJob);
+        data.jobs = data.jobs.slice(0, 1000);
+        saveData();
+
+        const forwarded = "📥 ARKON İŞ AKTARIMI\\nKaynak grup: " + sourceJob.sourceGroup + "\\n\\n" + body;
+        await sock.sendMessage(data.groupJid, { text: forwarded });
+        continue;
+      }
+
+      // Hedef gruptaki ilanlar sürücü eşleştirmesi için ayrıca çözümlenir.
       const job = parseJob(body);
       if (job) {
-        const sourceGroup = data.groups.find(group => group.id === jid);
         const fingerprint = crypto.createHash("sha256").update(normalize(body)).digest("hex");
         if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
         job.id = Date.now().toString();
         job.fingerprint = fingerprint;
         job.groupJid = jid;
-        if (jid !== data.groupJid) {
-          if (!data.groupJid) {
-            console.error("İş yakalandı ancak hedef grup seçilmedi; aktarım yapılmadı.");
-            continue;
-          }
-          job.sourceGroup = sourceGroup?.subject || "Kaynak grup";
-          data.jobs.unshift(job);
-          data.jobs = data.jobs.slice(0, 1000);
-          saveData();
-          const forwardedBody = sanitizeForwardedJob(body);
-          const forwarded = "📥 ARKON İŞ AKTARIMI\nKaynak grup: " + job.sourceGroup + "\n\n" + forwardedBody;
-          await sock.sendMessage(data.groupJid, { text: forwarded });
-          continue;
-        }
         data.jobs.unshift(job);
         data.jobs = data.jobs.slice(0, 1000);
         const originKey = normalize(job.origin || "");
@@ -383,7 +392,7 @@ async function startWhatsApp() {
           const mentions = matches.map(d => d.phone + "@s.whatsapp.net");
           const tags = matches.map(d => "@" + d.phone).join(" ");
           await sock.sendMessage(jid, {
-            text: `ARKON eşleşme: ${tags}\nÇıkış: ${job.origin || "Belirtilmedi"}\nVarış: ${job.destination || "Belirtilmedi"}\nÜcret: ${job.price || "Belirtilmedi"}`,
+            text: `ARKON eşleşme: ${tags}\\nÇıkış: ${job.origin || "Belirtilmedi"}\\nVarış: ${job.destination || "Belirtilmedi"}\\nÜcret: ${job.price || "Belirtilmedi"}`,
             mentions
           });
         } else {
