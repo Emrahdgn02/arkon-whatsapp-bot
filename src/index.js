@@ -159,10 +159,14 @@ async function startWhatsApp() {
   sock.ev.on("connection.update", async update => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
+      currentQrDataUrl = await QRCode.toDataURL(qr);
+      whatsappConnected = false;
       console.log("\nARKON WhatsApp QR kodu (bot numarasıyla okut):");
       qrcode.generate(qr, { small: true });
     }
     if (connection === "open") {
+      whatsappConnected = true;
+      currentQrDataUrl = null;
       console.log("ARKON WhatsApp bağlantısı kuruldu.");
       const groups = await sock.groupFetchAllParticipating();
       data.groups = Object.values(groups).map(g => ({ id: g.id, subject: g.subject || "İsimsiz grup" }));
