@@ -416,7 +416,9 @@ async function saveGroups(){
  el("out").textContent=await r.text();if(r.ok)loadData();
 }
 window.addEventListener("error",e=>{if(el("out"))el("out").textContent="Panel JavaScript hatası: "+(e.message||"bilinmeyen hata");});
-loadData();`);
+window.addEventListener("unhandledrejection",e=>{if(el("out"))el("out").textContent="Panel isteği başarısız: "+(e.reason?.message||e.reason||"bilinmeyen hata");});
+const startPanel=()=>{loadData();setInterval(loadData,15000);};
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",startPanel,{once:true});else startPanel();`);
 });
  
 app.get("/", (req, res) => {
@@ -462,7 +464,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
 </div>
 <pre id="out">Panel yükleniyor...</pre>
-<script src="/panel.js" defer></script></html>`);
+<script src="/panel.js?v=20261211-2" defer></script></html>`);
 });
 
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
