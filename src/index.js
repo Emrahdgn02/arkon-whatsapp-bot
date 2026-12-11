@@ -59,6 +59,7 @@ data.events ||= [];
 data.leadRequests ||= [];
 data.groups ||= [];
 data.monitoredGroupJids ||= [];
+data.unregisteredNotices ||= [];
 
 function saveData() {
   const tempFile = DATA_FILE + ".tmp";
@@ -765,7 +766,7 @@ async function startWhatsApp() {
             await sock.sendMessage(jid, { text: `ARKON: ${senderName}, dolu olarak işaretlendin.` });
             continue;
           }
-          await sock.sendMessage(jid, { text: "ARKON: Müsait olmak için ilçe adı + BOŞ yaz. Örnek: Beylikdüzü BOŞ. Dolu olduğunda DOLU yaz." });
+          // Ignore unrelated private messages; do not repeatedly send unsolicited instructions.
           continue;
         }
 
@@ -821,7 +822,13 @@ async function startWhatsApp() {
             const driver = data.drivers[driverKey] || (phone ? data.drivers[phone] : null);
             if (/^v$/i.test(body)) {
               if (!driver || !driver.registered) {
-                await sock.sendMessage(jid, { text: "Bu iş için önce şoförün ARKON paneline kaydedilmesi gerekiyor." });
+                const noticeKey = requestedJob.id + ":" + requestIdentity;
+                if (!data.unregisteredNotices.includes(noticeKey)) {
+                  data.unregisteredNotices.push(noticeKey);
+                  data.unregisteredNotices = data.unregisteredNotices.slice(-2000);
+                  saveData();
+                  await sock.sendMessage(jid, { text: "Bu iş için önce şoförün ARKON paneline kaydedilmesi gerekiyor." });
+                }
                 continue;
               }
               const duplicate = data.leadRequests.some(item => item.jobId === requestedJob.id && item.senderJid === requestIdentity && ["ATANDI","BEKLIYOR"].includes(item.status));
