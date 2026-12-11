@@ -71,7 +71,7 @@ function normalize(value = "") {
     .toLocaleLowerCase("tr-TR")
     .replaceAll("ı", "i")
     .replaceAll("İ", "i")
-    .normalize("NFD")
+    .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
