@@ -21,17 +21,28 @@ const GROUP_NAME = process.env.GROUP_NAME || "Karanlık Deniz";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 const ADMIN_SESSION_TOKEN = ADMIN_PASSWORD ? crypto.createHmac("sha256", ADMIN_PASSWORD).update("ARKON-admin-session-v2").digest("hex") : "";
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
-const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, "..", "auth_info");
+// Keep the previous WhatsApp credentials untouched; the new socket gets an isolated,
+// persistent auth directory so a damaged Signal session cannot poison future reconnects.
+const LEGACY_AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, "..", "auth_info");
+const AUTH_DIR = path.join(DATA_DIR, "whatsapp-auth-v2");
 const DATA_FILE = path.join(DATA_DIR, "arkon-data.json");
 
 // Baileys bazen mesaj teslim/şifreleme tekrarlarında yakalanmamış Promise hatası üretebilir.
 // Bu hata yönetim panelinin Node sürecini kapatmasın; bağlantı olayları ayrıca yönetilir.
 process.on("unhandledRejection", error => {
-  console.error("ARKON yakalanmamış WhatsApp işlem hatası (süreç korunuyor):", error?.message || error);
+  console.error("ARKON yakalanmamış asenkron hata:", error?.stack || error?.message || error);
 });
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
+if (path.resolve(LEGACY_AUTH_DIR) !== path.resolve(AUTH_DIR) && fs.existsSync(LEGACY_AUTH_DIR)) {
+  const backupDir = path.join(DATA_DIR, "whatsapp-auth-backup-before-v2");
+  if (!fs.existsSync(backupDir)) {
+    fs.cpSync(LEGACY_AUTH_DIR, backupDir, { recursive: true });
+    console.log("Önceki WhatsApp oturumu yedeklendi; eski dosyalar korunuyor.");
+  }
+}
 fs.mkdirSync(AUTH_DIR, { recursive: true });
+console.log("WhatsApp oturum dizini:", AUTH_DIR);
 
 function loadData() {
   try {
@@ -348,7 +359,25 @@ app.post("/api/monitored-groups", isAdmin, (req, res) => {
 
 app.listen(PORT, () => console.log("ARKON panel listening on", PORT));
 
+let socketStarting = false;
+let activeSocket = null;
+let reconnectTimer = null;
+
+function scheduleWhatsAppReconnect(delay = 5000) {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    startWhatsApp().catch(error => {
+      console.error("ARKON yeniden bağlantı başlatma hatası:", error?.stack || error);
+      scheduleWhatsAppReconnect(10000);
+    });
+  }, delay);
+}
+
 async function startWhatsApp() {
+  if (socketStarting || activeSocket) return;
+  socketStarting = true;
+  try {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   let version;
   try {
@@ -368,6 +397,11 @@ async function startWhatsApp() {
     shouldSyncHistoryMessage: () => false
   });
 
+  activeSocket = sock;
+  socketStarting = false;
+  let groupsLoaded = false;
+  let messageQueue = Promise.resolve();
+
   sock.ev.on("creds.update", saveCreds);
 
   sock.ev.on("connection.update", async update => {
@@ -378,7 +412,8 @@ async function startWhatsApp() {
       console.log("\nARKON WhatsApp QR kodu (bot numarasıyla okut):");
       qrcode.generate(qr, { small: true });
     }
-    if (connection === "open") {
+    if (connection === "open" && !groupsLoaded) {
+      groupsLoaded = true;
       whatsappConnected = true;
       currentQrDataUrl = null;
       console.log("ARKON WhatsApp bağlantısı kuruldu.");
@@ -386,7 +421,8 @@ async function startWhatsApp() {
       try {
         groups = await sock.groupFetchAllParticipating();
       } catch (error) {
-        console.error("ARKON GRUP LİSTESİ ALINAMADI:", error?.message || error);
+        groupsLoaded = false;
+        console.error("ARKON GRUP LİSTESİ ALINAMADI:", error?.stack || error);
         return;
       }
       data.groups = Object.values(groups).map(g => ({ id: g.id, subject: g.subject || "İsimsiz grup" }));
@@ -411,14 +447,32 @@ async function startWhatsApp() {
       saveData();
     }
     if (connection === "close") {
+      whatsappConnected = false;
+      if (activeSocket === sock) activeSocket = null;
       const code = lastDisconnect?.error?.output?.statusCode;
-      const shouldReconnect = code !== DisconnectReason.loggedOut;
-      console.log("WhatsApp bağlantısı kapandı. Yeniden bağlanma:", shouldReconnect);
-      if (shouldReconnect) setTimeout(startWhatsApp, 5000);
+      const loggedOut = code === DisconnectReason.loggedOut;
+      console.error("WhatsApp bağlantısı kapandı:", JSON.stringify({
+        statusCode: code || null,
+        loggedOut,
+        reason: lastDisconnect?.error?.message || "Bilinmeyen bağlantı kesilmesi"
+      }));
+      if (loggedOut) {
+        // Quarantine the logged-out credentials instead of deleting them.
+        try {
+          if (fs.existsSync(AUTH_DIR)) {
+            fs.renameSync(AUTH_DIR, AUTH_DIR + ".logged-out-" + Date.now());
+          }
+          fs.mkdirSync(AUTH_DIR, { recursive: true });
+        } catch (error) {
+          console.error("Eski oturum karantinaya alınamadı:", error?.message || error);
+        }
+      }
+      scheduleWhatsAppReconnect(loggedOut ? 1500 : 5000);
     }
   });
 
-  sock.ev.on("messages.upsert", async upsert => {
+  sock.ev.on("messages.upsert", upsert => {
+    messageQueue = messageQueue.then(async () => {
     const { messages = [], type } = upsert || {};
     if (type !== "notify") return;
     for (const message of messages) {
@@ -539,10 +593,19 @@ async function startWhatsApp() {
         }));
       }
     }
+    }).catch(error => {
+      console.error("ARKON MESAJ KUYRUĞU HATASI:", error?.stack || error);
+    });
   });
+  } catch (error) {
+    socketStarting = false;
+    if (activeSocket) activeSocket = null;
+    console.error("ARKON WhatsApp başlatma hatası:", error?.stack || error);
+    scheduleWhatsAppReconnect(10000);
+  }
 }
 
 startWhatsApp().catch(error => {
-  console.error("ARKON başlatılamadı:", error);
-  process.exitCode = 1;
+  console.error("ARKON başlatılamadı:", error?.stack || error);
+  scheduleWhatsAppReconnect(10000);
 });
