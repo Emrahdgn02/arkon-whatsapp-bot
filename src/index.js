@@ -144,8 +144,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 <h1>ARKON Yönetim Paneli</h1>
 <p class="muted">WhatsApp iş aktarımı ve sürücü yönetimi</p>
 <div class="panel">
- <input id="pw" type="password" placeholder="Yönetici şifresi">
- <button id="refreshBtn" type="button" onclick="loadData()">Paneli yenile</button><button id="qrBtn" class="secondary" type="button" onclick="loadQr()">QR / bağlantı</button>
+ <button id="refreshBtn" type="button" onclick="loadData()">Verileri yenile</button><button id="qrBtn" class="secondary" type="button" onclick="loadQr()">QR / bağlantı</button>
  <div id="qrbox"></div>
 </div>
 <div class="cards">
@@ -163,7 +162,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <p><b>Hedef grup:</b> <select id="targetGroup"><option value="">Önce grupları getir</option></select></p>
  <div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
 </div>
-<pre id="out">Yönetici şifresini girip Paneli yenile.</pre>
+<pre id="out">Panel yükleniyor...</pre>
 <script>
 let currentData=null;
 function el(id){return document.getElementById(id);}
@@ -192,7 +191,7 @@ function renderJobs(){
  ).join(''):'Aramayla eşleşen ilan yok.';
 }
 async function loadQr(){
- const r=await fetch("/api/qr",{headers:{"x-admin-password":document.getElementById("pw").value}});
+ const r=await fetch("/api/qr");
  if(!r.ok){document.getElementById("out").textContent=await r.text();return;}
  const d=await r.json(); const box=document.getElementById("qrbox");
  box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");
@@ -200,7 +199,7 @@ async function loadQr(){
 async function loadData(){
  try {
  document.getElementById('out').textContent='Şifre kontrol ediliyor, panel yükleniyor...';
- const r=await fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}});
+ const r=await fetch('/api/data');
  if(!r.ok){document.getElementById('out').textContent=await r.text();return;}
  currentData=await r.json();
  renderDashboard();
@@ -224,7 +223,7 @@ async function loadData(){
 async function saveGroups(){
  const groupJids=[...document.querySelectorAll('#groups input:checked')].map(x=>x.value);
  const targetGroupJid=document.getElementById('targetGroup').value;
- const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json','x-admin-password':document.getElementById('pw').value},body:JSON.stringify({groupJids,targetGroupJid})});
+ const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({groupJids,targetGroupJid})});
  document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();
 }
 async function setDriverStatus(phone,status){
@@ -233,6 +232,7 @@ async function setDriverStatus(phone,status){
  document.getElementById('out').textContent=r.ok?'Sürücü durumu güncellendi: '+phone+' → '+status:(result.error||'İşlem başarısız');
  if(r.ok) loadData();
 }
+loadData();
 </script></html>`);
 });
 
