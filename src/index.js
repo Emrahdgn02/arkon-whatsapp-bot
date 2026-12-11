@@ -176,7 +176,13 @@ function renderJobs(){
   '<div class="item"><b>'+safe(j.origin||'Çıkış belirtilmedi')+' → '+safe(j.destination||'Varış belirtilmedi')+'</b> <span class="pill">'+safe(j.price||'Ücret yok')+'</span><br><span class="muted">'+safe(j.sourceGroup||'Hedef grup')+' · '+safe(j.createdAt?new Date(j.createdAt).toLocaleString('tr-TR'):'Tarih yok')+'</span><div>'+safe((j.raw||'').slice(0,260))+'</div></div>'
  ).join(''):'Aramayla eşleşen ilan yok.';
 }
-async function loadQr(){\n const r=await fetch("/api/qr",{headers:{"x-admin-password":document.getElementById("pw").value}});\n if(!r.ok){document.getElementById("out").textContent=await r.text();return;}\n const d=await r.json(); const box=document.getElementById("qrbox");\n box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");\n}\nasync function loadData(){
+async function loadQr(){
+ const r=await fetch("/api/qr",{headers:{"x-admin-password":document.getElementById("pw").value}});
+ if(!r.ok){document.getElementById("out").textContent=await r.text();return;}
+ const d=await r.json(); const box=document.getElementById("qrbox");
+ box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");
+}
+async function loadData(){
  try {
  document.getElementById('out').textContent='Şifre kontrol ediliyor, panel yükleniyor...';
  const r=await fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}});
