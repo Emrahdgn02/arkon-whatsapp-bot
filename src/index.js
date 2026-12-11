@@ -703,7 +703,7 @@ async function startWhatsApp() {
               }
               continue;
             }
-            if (/^(iptal|pas|alamam|gelemem|vazgectim|baska isi aldim)(\\b|$)/i.test(normalized)) {
+            if (/^(iptal|pas|alamam|gelemem|vazgectim|baska isi aldim)(\b|$)/i.test(normalized)) {
               const lead = data.leadRequests.find(item => item.jobId === requestedJob.id && item.senderJid === requestIdentity && ["ATANDI","BEKLIYOR"].includes(item.status));
               if (lead) {
                 const wasAssigned = lead.status === "ATANDI";
