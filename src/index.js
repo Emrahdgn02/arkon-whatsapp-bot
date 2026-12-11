@@ -68,7 +68,8 @@ function normalize(value = "") {
 
 function sanitizeForwardedJob(text) {
   return String(text || "").split(/\r?\n/).filter(line => {
-    if (/(?:iletişim|iletisim|telefon|tel|whatsapp|numara)\s*[:=-]/i.test(line)) return false;
+    const normalizedLine = normalize(line);
+    if (/^(iletisim|telefon|tel|whatsapp|numara)(\s|$)/.test(normalizedLine)) return false;
     if (/(?:https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com)/i.test(line)) return false;
     return true;
   }).map(line => line.replace(/\b(?:\+?90[\s().-]*)?0?5\d{2}[\s().-]*\d{3}[\s().-]*\d{2}[\s().-]*\d{2}\b/g, "[iletişim bilgisi kaldırıldı]")).join("\n").trim();
