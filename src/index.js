@@ -156,6 +156,10 @@ app.get("/admin-login", (req, res) => {
   res.redirect(303, "/?login=1");
 });
 
+app.get("/panel.js", isAdmin, (req, res) => {
+  res.type("application/javascript").send("let currentData=null;\nfunction el(id){return document.getElementById(id);}\nfunction renderDashboard(){\n if(!currentData)return;\n const jobs=currentData.jobs||[], drivers=Object.values(currentData.drivers||{});\n const today=new Date().toISOString().slice(0,10);\n el('connection').textContent=currentData.botConnected?'BAĞLI':'BAĞLI DEĞİL';\n el('connection').className=currentData.botConnected?'good':'bad';\n el('totalJobs').textContent=jobs.length;\n el('todayJobs').textContent=jobs.filter(j=>(j.createdAt||'').slice(0,10)===today).length;\n el('freeDrivers').textContent=drivers.filter(d=>d.status==='BOŞ').length;\n el('busyDrivers').textContent=drivers.filter(d=>d.status==='DOLU').length;\n renderJobs();\n el('driversList').innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(d=>\n  '<div class=\"item\"><b>'+safe(d.name||'Sürücü')+'</b> <span class=\"pill\">'+safe(d.status||'BİLİNMİYOR')+'</span><br><span class=\"muted\">'+safe(d.district||'Konum yok')+' · '+safe(d.phone||'')+'</span><br><button onclick=\"setDriverStatus(\\''+safe(d.phone)+'\\',\\'BOŞ\\')\">BOŞ yap</button><button class=\"secondary\" onclick=\"setDriverStatus(\\''+safe(d.phone)+'\\',\\'DOLU\\')\">DOLU yap</button></div>'\n ).join(''):'Henüz sürücü kaydı yok.';\n}\nfunction safe(v){return String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));}\nfunction renderJobs(){\n if(!currentData)return;\n const q=(el('jobSearch')?.value||'').toLocaleLowerCase('tr-TR');\n const jobs=(currentData.jobs||[]).filter(j=>[j.origin,j.destination,j.price,j.sourceGroup,j.raw].join(' ').toLocaleLowerCase('tr-TR').includes(q)).slice(0,30);\n el('jobsList').innerHTML=jobs.length?jobs.map(j=>\n  '<div class=\"item\"><b>'+safe(j.origin||'Çıkış belirtilmedi')+' → '+safe(j.destination||'Varış belirtilmedi')+'</b> <span class=\"pill\">'+safe(j.price||'Ücret yok')+'</span><br><span class=\"muted\">'+safe(j.sourceGroup||'Hedef grup')+' · '+safe(j.createdAt?new Date(j.createdAt).toLocaleString('tr-TR'):'Tarih yok')+'</span><div>'+safe((j.raw||'').slice(0,260))+'</div></div>'\n ).join(''):'Aramayla eşleşen ilan yok.';\n}\nasync function loadQr(){\n const r=await fetch(\"/api/qr\",{credentials:\"same-origin\",cache:\"no-store\"});\n if(!r.ok){document.getElementById(\"out\").textContent=await r.text();return;}\n const d=await r.json(); const box=document.getElementById(\"qrbox\");\n box.innerHTML=d.connected?\"<p>WhatsApp zaten bağlı.</p>\":(d.qr?'<img alt=\"WhatsApp QR kodu\" style=\"width:280px;max-width:100%;background:white;padding:10px;border-radius:8px\" src=\"'+d.qr+'\"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':\"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>\");\n}\nasync function loadData(){\n try {\n document.getElementById('out').textContent='Veriler sunucudan alınıyor...';\n const r=await fetch('/api/data',{credentials:'same-origin',cache:'no-store'});\n if(!r.ok){document.getElementById('out').textContent=await r.text();return;}\n currentData=await r.json();\n renderDashboard();\n const targetSelect=document.getElementById('targetGroup'); targetSelect.innerHTML='';\n const groups=currentData.groups||[];\n const inferred=(groups.find(g=>g.id===currentData.groupJid)||groups.find(g=>g.subject==='Karanlık Deniz'))?.id||'';\n groups.forEach(g=>{const option=document.createElement('option');option.value=g.id;option.textContent=g.subject;targetSelect.append(option);});\n targetSelect.value=inferred;\n const root=document.getElementById('groups'); root.innerHTML='';\n groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{\n  const label=document.createElement('label'); label.style.display='block'; label.style.padding='8px';\n  const cb=document.createElement('input'); cb.type='checkbox'; cb.value=g.id; cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);\n  label.append(cb,document.createTextNode(' '+g.subject)); root.append(label);\n });\n targetSelect.onchange=()=>{root.innerHTML='';groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{const label=document.createElement('label');label.style.display='block';label.style.padding='8px';const cb=document.createElement('input');cb.type='checkbox';cb.value=g.id;cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);label.append(cb,document.createTextNode(' '+g.subject));root.append(label);});};\n document.getElementById('out').textContent='Botun bulunduğu grup sayısı: '+groups.length+' | Seçili kaynak grup: '+(currentData.monitoredGroupJids||[]).length;\n } catch(error) {\n  document.getElementById('out').textContent='Panel yüklenemedi: '+(error?.message||error)+' — tekrar dene.';\n }\n}\nasync function saveGroups(){\n const groupJids=[...document.querySelectorAll('#groups input:checked')].map(x=>x.value);\n const targetGroupJid=document.getElementById('targetGroup').value;\n const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({groupJids,targetGroupJid})});\n document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();\n}\nasync function setDriverStatus(phone,status){\n const r=await fetch('/api/driver-status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone,status})});\n const result=await r.json().catch(()=>({error:'İşlem başarısız'}));\n document.getElementById('out').textContent=r.ok?'Sürücü durumu güncellendi: '+phone+' → '+status:(result.error||'İşlem başarısız');\n if(r.ok) loadData();\n}\nwindow.addEventListener('error',event=>{\n const out=document.getElementById('out');\n if(out) out.textContent='Panel JavaScript hatası: '+(event.message||'bilinmeyen hata');\n});\nwindow.addEventListener('unhandledrejection',event=>{\n const out=document.getElementById('out');\n if(out) out.textContent='Panel işlem hatası: '+(event.reason?.message||event.reason||'bilinmeyen hata');\n});\nloadData();");
+});
+
 app.get("/", (req, res) => {
   res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   if (!hasAdminSession(req)) return res.type("html").send('<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARKON Giriş</title><body style="font:16px Arial;background:#0d121b;color:#eef2f8;max-width:420px;margin:15vh auto;padding:20px"><h1 style="color:#9bbcff">ARKON</h1><p>Yönetim paneline giriş</p><form method="post" action="/admin-login"><input name="password" type="password" required autofocus autocomplete="current-password" placeholder="Yönetici şifresi" style="padding:14px;width:92%;margin:8px 0;background:#151e2c;color:white;border:1px solid #344158;border-radius:8px"><button type="submit" style="padding:13px 20px;background:#356bd6;color:white;border:0;border-radius:8px;width:100%">Giriş yap</button></form></body></html>');
@@ -198,85 +202,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
 </div>
 <pre id="out">Panel yükleniyor...</pre>
-<script>
-let currentData=null;
-function el(id){return document.getElementById(id);}
-function renderDashboard(){
- if(!currentData)return;
- const jobs=currentData.jobs||[], drivers=Object.values(currentData.drivers||{});
- const today=new Date().toISOString().slice(0,10);
- el('connection').textContent=currentData.botConnected?'BAĞLI':'BAĞLI DEĞİL';
- el('connection').className=currentData.botConnected?'good':'bad';
- el('totalJobs').textContent=jobs.length;
- el('todayJobs').textContent=jobs.filter(j=>(j.createdAt||'').slice(0,10)===today).length;
- el('freeDrivers').textContent=drivers.filter(d=>d.status==='BOŞ').length;
- el('busyDrivers').textContent=drivers.filter(d=>d.status==='DOLU').length;
- renderJobs();
- el('driversList').innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(d=>
-  '<div class="item"><b>'+safe(d.name||'Sürücü')+'</b> <span class="pill">'+safe(d.status||'BİLİNMİYOR')+'</span><br><span class="muted">'+safe(d.district||'Konum yok')+' · '+safe(d.phone||'')+'</span><br><button onclick="setDriverStatus(\''+safe(d.phone)+'\',\'BOŞ\')">BOŞ yap</button><button class="secondary" onclick="setDriverStatus(\''+safe(d.phone)+'\',\'DOLU\')">DOLU yap</button></div>'
- ).join(''):'Henüz sürücü kaydı yok.';
-}
-function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function renderJobs(){
- if(!currentData)return;
- const q=(el('jobSearch')?.value||'').toLocaleLowerCase('tr-TR');
- const jobs=(currentData.jobs||[]).filter(j=>[j.origin,j.destination,j.price,j.sourceGroup,j.raw].join(' ').toLocaleLowerCase('tr-TR').includes(q)).slice(0,30);
- el('jobsList').innerHTML=jobs.length?jobs.map(j=>
-  '<div class="item"><b>'+safe(j.origin||'Çıkış belirtilmedi')+' → '+safe(j.destination||'Varış belirtilmedi')+'</b> <span class="pill">'+safe(j.price||'Ücret yok')+'</span><br><span class="muted">'+safe(j.sourceGroup||'Hedef grup')+' · '+safe(j.createdAt?new Date(j.createdAt).toLocaleString('tr-TR'):'Tarih yok')+'</span><div>'+safe((j.raw||'').slice(0,260))+'</div></div>'
- ).join(''):'Aramayla eşleşen ilan yok.';
-}
-async function loadQr(){
- const r=await fetch("/api/qr",{credentials:"same-origin",cache:"no-store"});
- if(!r.ok){document.getElementById("out").textContent=await r.text();return;}
- const d=await r.json(); const box=document.getElementById("qrbox");
- box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");
-}
-async function loadData(){
- try {
- document.getElementById('out').textContent='Veriler sunucudan alınıyor...';
- const r=await fetch('/api/data',{credentials:'same-origin',cache:'no-store'});
- if(!r.ok){document.getElementById('out').textContent=await r.text();return;}
- currentData=await r.json();
- renderDashboard();
- const targetSelect=document.getElementById('targetGroup'); targetSelect.innerHTML='';
- const groups=currentData.groups||[];
- const inferred=(groups.find(g=>g.id===currentData.groupJid)||groups.find(g=>g.subject==='Karanlık Deniz'))?.id||'';
- groups.forEach(g=>{const option=document.createElement('option');option.value=g.id;option.textContent=g.subject;targetSelect.append(option);});
- targetSelect.value=inferred;
- const root=document.getElementById('groups'); root.innerHTML='';
- groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{
-  const label=document.createElement('label'); label.style.display='block'; label.style.padding='8px';
-  const cb=document.createElement('input'); cb.type='checkbox'; cb.value=g.id; cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);
-  label.append(cb,document.createTextNode(' '+g.subject)); root.append(label);
- });
- targetSelect.onchange=()=>{root.innerHTML='';groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{const label=document.createElement('label');label.style.display='block';label.style.padding='8px';const cb=document.createElement('input');cb.type='checkbox';cb.value=g.id;cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);label.append(cb,document.createTextNode(' '+g.subject));root.append(label);});};
- document.getElementById('out').textContent='Botun bulunduğu grup sayısı: '+groups.length+' | Seçili kaynak grup: '+(currentData.monitoredGroupJids||[]).length;
- } catch(error) {
-  document.getElementById('out').textContent='Panel yüklenemedi: '+(error?.message||error)+' — tekrar dene.';
- }
-}
-async function saveGroups(){
- const groupJids=[...document.querySelectorAll('#groups input:checked')].map(x=>x.value);
- const targetGroupJid=document.getElementById('targetGroup').value;
- const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({groupJids,targetGroupJid})});
- document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();
-}
-async function setDriverStatus(phone,status){
- const r=await fetch('/api/driver-status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone,status})});
- const result=await r.json().catch(()=>({error:'İşlem başarısız'}));
- document.getElementById('out').textContent=r.ok?'Sürücü durumu güncellendi: '+phone+' → '+status:(result.error||'İşlem başarısız');
- if(r.ok) loadData();
-}
-window.addEventListener('error',event=>{
- const out=document.getElementById('out');
- if(out) out.textContent='Panel JavaScript hatası: '+(event.message||'bilinmeyen hata');
-});
-window.addEventListener('unhandledrejection',event=>{
- const out=document.getElementById('out');
- if(out) out.textContent='Panel işlem hatası: '+(event.reason?.message||event.reason||'bilinmeyen hata');
-});
-loadData();
-</script></html>`);
+<script src="/panel.js" defer></script></html>`);
 });
 
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
