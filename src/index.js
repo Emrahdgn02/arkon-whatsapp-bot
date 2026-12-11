@@ -66,6 +66,30 @@ function normalize(value = "") {
     .trim();
 }
 
+function extractMessageText(message) {
+  let content = message?.message || {};
+  // WhatsApp may wrap ordinary text/captions in ephemeral, view-once or edited containers.
+  for (let i = 0; i < 6; i++) {
+    const wrapped = content.ephemeralMessage?.message ||
+      content.viewOnceMessage?.message ||
+      content.viewOnceMessageV2?.message ||
+      content.viewOnceMessageV2Extension?.message ||
+      content.documentWithCaptionMessage?.message ||
+      content.editedMessage?.message;
+    if (!wrapped) break;
+    content = wrapped;
+  }
+  return content.conversation ||
+    content.extendedTextMessage?.text ||
+    content.imageMessage?.caption ||
+    content.videoMessage?.caption ||
+    content.documentMessage?.caption ||
+    content.buttonsResponseMessage?.selectedDisplayText ||
+    content.listResponseMessage?.title ||
+    content.templateButtonReplyMessage?.selectedDisplayText ||
+    "";
+}
+
 function sanitizeForwardedJob(text) {
   return String(text || "").split(/\r?\n/).filter(line => {
     const normalizedLine = normalize(line);
@@ -357,7 +381,13 @@ async function startWhatsApp() {
       whatsappConnected = true;
       currentQrDataUrl = null;
       console.log("ARKON WhatsApp bağlantısı kuruldu.");
-      const groups = await sock.groupFetchAllParticipating();
+      let groups;
+      try {
+        groups = await sock.groupFetchAllParticipating();
+      } catch (error) {
+        console.error("ARKON GRUP LİSTESİ ALINAMADI:", error?.message || error);
+        return;
+      }
       data.groups = Object.values(groups).map(g => ({ id: g.id, subject: g.subject || "İsimsiz grup" }));
       // Preserve the explicitly selected target JID across reconnects.
       // Never replace it by a name-based guess or clear it when metadata is temporarily missing.
@@ -387,129 +417,130 @@ async function startWhatsApp() {
     }
   });
 
-  sock.ev.on("messages.upsert", async ({ messages, type }) => {
+  sock.ev.on("messages.upsert", async upsert => {
+    const { messages = [], type, requestId } = upsert || {};
     if (type !== "notify") return;
+    // Ignore request-correlated synthetic/history upserts; live group notifications have no requestId.
+    if (requestId) {
+      console.warn("ARKON isteğe bağlı/geçmiş mesaj olayı atlandı.");
+      return;
+    }
     for (const message of messages) {
-      if (!message.message || message.key.fromMe) continue;
-      const jid = message.key.remoteJid;
-      const isGroup = Boolean(jid && jid.endsWith("@g.us"));
-      const isPrivate = Boolean(jid && jid.endsWith("@s.whatsapp.net"));
-      if (!isGroup && !isPrivate) continue;
-      if (isGroup) {
-        const knownGroup = data.groups.find(group => group.id === jid);
-        const selected = jid === data.groupJid || data.monitoredGroupJids.includes(jid);
-        console.log("ARKON GRUP MESAJI:", JSON.stringify({ group: knownGroup?.subject || "Bilinmeyen grup", jid, selected, target: jid === data.groupJid }));
-        if (!selected) continue;
-      }
+      try {
+        if (!message.message || message.key?.fromMe) continue;
+        const jid = message.key?.remoteJid;
+        const isGroup = Boolean(jid && jid.endsWith("@g.us"));
+        const isPrivate = Boolean(jid && jid.endsWith("@s.whatsapp.net"));
+        if (!isGroup && !isPrivate) continue;
+        if (isGroup) {
+          const knownGroup = data.groups.find(group => group.id === jid);
+          const selected = jid === data.groupJid || data.monitoredGroupJids.includes(jid);
+          console.log("ARKON GRUP MESAJI:", JSON.stringify({ group: knownGroup?.subject || "Bilinmeyen grup", jid, selected, target: jid === data.groupJid }));
+          if (!selected) continue;
+        }
 
-      const text = message.message.conversation ||
-        message.message.extendedTextMessage?.text ||
-        message.message.imageMessage?.caption ||
-        message.message.videoMessage?.caption ||
-        message.message.documentMessage?.caption || "";
-      if (!text.trim()) continue;
-
-      const sender = isGroup ? (message.key.participant || jid) : jid;
-      const senderName = message.pushName || sender.split("@")[0];
-      const phone = sender.split("@")[0];
-      const body = text.trim();
-      const normalized = normalize(body);
-      const now = new Date().toISOString();
-
-      // Drivers manage availability by messaging ARKON privately.
-      if (isPrivate) {
-        const availability = body.match(/^(.+?)\s+(boş|bos)$/i);
-        if (availability) {
-          const district = availability[1].trim();
-          data.drivers[phone] = {
-            phone, name: senderName, district,
-            districtKey: normalize(district),
-            status: "BOŞ",
-            updatedAt: now
-          };
-          data.events.unshift({ at: now, type: "BOŞ", phone, name: senderName, district });
-          saveData();
-          await sock.sendMessage(jid, { text: `ARKON: ${senderName}, ${district} için müsait olarak kaydedildin. Dolu olduğunda sadece DOLU yaz.` });
+        const text = extractMessageText(message);
+        if (!text.trim()) {
+          if (isGroup) console.log("ARKON: Seçili gruptan metinsiz/görsel içerik geldi:", jid);
           continue;
         }
 
-        if (/^dolu$/i.test(normalized)) {
-          if (data.drivers[phone]) {
-            data.drivers[phone].status = "DOLU";
-            data.drivers[phone].updatedAt = now;
+        const sender = isGroup ? (message.key.participant || jid) : jid;
+        const senderName = message.pushName || sender.split("@")[0];
+        const phone = sender.split("@")[0];
+        const body = text.trim();
+        const normalized = normalize(body);
+        const now = new Date().toISOString();
+
+        if (isPrivate) {
+          const availability = body.match(/^(.+?)\\s+(boş|bos)$/i);
+          if (availability) {
+            const district = availability[1].trim();
+            data.drivers[phone] = { phone, name: senderName, district, districtKey: normalize(district), status: "BOŞ", updatedAt: now };
+            data.events.unshift({ at: now, type: "BOŞ", phone, name: senderName, district });
+            saveData();
+            await sock.sendMessage(jid, { text: `ARKON: ${senderName}, ${district} için müsait olarak kaydedildin. Dolu olduğunda sadece DOLU yaz.` });
+            continue;
           }
-          data.events.unshift({ at: now, type: "DOLU", phone, name: senderName });
+          if (/^dolu$/i.test(normalized)) {
+            if (data.drivers[phone]) {
+              data.drivers[phone].status = "DOLU";
+              data.drivers[phone].updatedAt = now;
+            }
+            data.events.unshift({ at: now, type: "DOLU", phone, name: senderName });
+            saveData();
+            await sock.sendMessage(jid, { text: `ARKON: ${senderName}, dolu olarak işaretlendin.` });
+            continue;
+          }
+          await sock.sendMessage(jid, { text: "ARKON: Müsait olmak için ilçe adı + BOŞ yaz. Örnek: Beylikdüzü BOŞ. Dolu olduğunda DOLU yaz." });
+          continue;
+        }
+
+        if (jid !== data.groupJid) {
+          const sourceGroup = data.groups.find(group => group.id === jid);
+          if (!isJobPost(body)) {
+            console.log("ARKON İLAN FİLTRESİ REDDETTİ:", JSON.stringify({ group: sourceGroup?.subject || jid, sample: body.slice(0, 300) }));
+            continue;
+          }
+          const fingerprint = createJobFingerprint(body);
+          if (data.jobs.some(existing => existing.fingerprint === fingerprint || (existing.raw && createJobFingerprint(existing.raw) === fingerprint))) {
+            console.log("ARKON TEKRAR İLANI ATLADI:", sourceGroup?.subject || jid);
+            continue;
+          }
+          const sourceJob = {
+            id: Date.now().toString(), raw: body, createdAt: now, fingerprint,
+            groupJid: jid, sourceGroup: sourceGroup?.subject || "Kaynak grup"
+          };
+          const forwarded = formatForwardedJob(body, sourceJob.sourceGroup);
+          if (!data.groupJid) {
+            console.error("ARKON AKTARIM DURDU: Kayıtlı hedef grup JID yok.");
+            continue;
+          }
+          try {
+            await sock.sendMessage(data.groupJid, { text: forwarded });
+            console.log("ARKON AKTARIM BAŞARILI:", JSON.stringify({ source: sourceJob.sourceGroup, target: data.groupSubject || data.groupJid }));
+          } catch (error) {
+            console.error("ARKON AKTARIM BAŞARISIZ:", JSON.stringify({ source: sourceJob.sourceGroup, target: data.groupSubject || data.groupJid, error: error?.message || String(error) }));
+            continue;
+          }
+          data.jobs.unshift(sourceJob);
+          data.jobs = data.jobs.slice(0, 1000);
           saveData();
-          await sock.sendMessage(jid, { text: `ARKON: ${senderName}, dolu olarak işaretlendin.` });
           continue;
         }
 
-        await sock.sendMessage(jid, { text: "ARKON: Müsait olmak için ilçe adı + BOŞ yaz. Örnek: Beylikdüzü BOŞ. Dolu olduğunda DOLU yaz." });
-        continue;
-      }
-
-      // Kaynak gruplardan yalnızca iş/transfer ilanlarını aktar; sohbet mesajlarını ele.
-      if (jid !== data.groupJid) {
-        const sourceGroup = data.groups.find(group => group.id === jid);
-        if (!isJobPost(body)) {
-          console.log("ARKON İLAN FİLTRESİ REDDETTİ:", JSON.stringify({ group: sourceGroup?.subject || jid, sample: body.slice(0, 300) }));
-          continue;
+        const job = parseJob(body);
+        if (job) {
+          const fingerprint = crypto.createHash("sha256").update(normalize(body)).digest("hex");
+          if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
+          job.id = Date.now().toString();
+          job.fingerprint = fingerprint;
+          job.groupJid = jid;
+          data.jobs.unshift(job);
+          data.jobs = data.jobs.slice(0, 1000);
+          const originKey = normalize(job.origin || "");
+          const matches = Object.values(data.drivers).filter(driver =>
+            driver.status === "BOŞ" &&
+            (!originKey || driver.districtKey === originKey || originKey.includes(driver.districtKey) || driver.districtKey.includes(originKey))
+          );
+          saveData();
+          if (matches.length) {
+            const mentions = matches.map(d => d.phone + "@s.whatsapp.net");
+            const tags = matches.map(d => "@" + d.phone).join(" ");
+            await sock.sendMessage(jid, {
+              text: `ARKON eşleşme: ${tags}\\nÇıkış: ${job.origin || "Belirtilmedi"}\\nVarış: ${job.destination || "Belirtilmedi"}\\nÜcret: ${job.price || "Belirtilmedi"}`,
+              mentions
+            });
+          } else {
+            await sock.sendMessage(jid, { text: "ARKON: İş kaydedildi. Uygun BOŞ sürücü bulunamadı." });
+          }
         }
-        const fingerprint = createJobFingerprint(body);
-        if (data.jobs.some(existing => existing.fingerprint === fingerprint || (existing.raw && createJobFingerprint(existing.raw) === fingerprint))) {
-          console.log("ARKON TEKRAR İLANI ATLADI:", sourceGroup?.subject || jid);
-          continue;
-        }
-
-        const sourceJob = {
-          id: Date.now().toString(),
-          raw: body,
-          createdAt: now,
-          fingerprint,
-          groupJid: jid,
-          sourceGroup: sourceGroup?.subject || "Kaynak grup"
-        };
-        const forwarded = formatForwardedJob(body, sourceJob.sourceGroup);
-        try {
-          await sock.sendMessage(data.groupJid, { text: forwarded });
-          console.log("ARKON AKTARIM BAŞARILI:", JSON.stringify({ source: sourceJob.sourceGroup, target: data.groupSubject || data.groupJid }));
-        } catch (error) {
-          console.error("ARKON AKTARIM BAŞARISIZ:", JSON.stringify({ source: sourceJob.sourceGroup, target: data.groupSubject || data.groupJid, error: error?.message || String(error) }));
-          continue;
-        }
-        data.jobs.unshift(sourceJob);
-        data.jobs = data.jobs.slice(0, 1000);
-        saveData();
-        continue;
-      }
-
-      // Hedef gruptaki ilanlar sürücü eşleştirmesi için ayrıca çözümlenir.
-      const job = parseJob(body);
-      if (job) {
-        const fingerprint = crypto.createHash("sha256").update(normalize(body)).digest("hex");
-        if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
-        job.id = Date.now().toString();
-        job.fingerprint = fingerprint;
-        job.groupJid = jid;
-        data.jobs.unshift(job);
-        data.jobs = data.jobs.slice(0, 1000);
-        const originKey = normalize(job.origin || "");
-        const matches = Object.values(data.drivers).filter(driver =>
-          driver.status === "BOŞ" &&
-          (!originKey || driver.districtKey === originKey || originKey.includes(driver.districtKey) || driver.districtKey.includes(originKey))
-        );
-        saveData();
-
-        if (matches.length) {
-          const mentions = matches.map(d => d.phone + "@s.whatsapp.net");
-          const tags = matches.map(d => "@" + d.phone).join(" ");
-          await sock.sendMessage(jid, {
-            text: `ARKON eşleşme: ${tags}\\nÇıkış: ${job.origin || "Belirtilmedi"}\\nVarış: ${job.destination || "Belirtilmedi"}\\nÜcret: ${job.price || "Belirtilmedi"}`,
-            mentions
-          });
-        } else {
-          await sock.sendMessage(jid, { text: "ARKON: İş kaydedildi. Uygun BOŞ sürücü bulunamadı." });
-        }
+      } catch (error) {
+        console.error("ARKON MESAJ İŞLEME HATASI:", JSON.stringify({
+          jid: message?.key?.remoteJid || null,
+          messageId: message?.key?.id || null,
+          error: error?.message || String(error)
+        }));
       }
     }
   });
