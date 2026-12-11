@@ -158,7 +158,7 @@ async function startWhatsApp() {
       if (!message.message || message.key.fromMe) continue;
       const jid = message.key.remoteJid;
       if (!jid || !jid.endsWith("@g.us")) continue;
-      if (data.groupJid && jid !== data.groupJid) continue;
+      if (!data.groupJid || jid !== data.groupJid) continue;
 
       const text = message.message.conversation ||
         message.message.extendedTextMessage?.text ||
