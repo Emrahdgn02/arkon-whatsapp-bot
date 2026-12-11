@@ -449,7 +449,7 @@ async function startWhatsApp() {
         const now = new Date().toISOString();
 
         if (isPrivate) {
-          const availability = body.match(/^(.+?)\\s+(boş|bos)$/i);
+          const availability = body.match(/^(.+?)\s+(boş|bos)$/i);
           if (availability) {
             const district = availability[1].trim();
             data.drivers[phone] = { phone, name: senderName, district, districtKey: normalize(district), status: "BOŞ", updatedAt: now };
