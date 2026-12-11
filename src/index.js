@@ -191,45 +191,13 @@ function isJobPost(text) {
 }
 
 function formatForwardedJob(raw, sourceGroup) {
-  const cleaned = String(raw || "").split(/\r?\n/).filter(line => {
-    const n = normalize(line);
-    if (!n) return false;
-    if (/(https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com)/i.test(line)) return false;
-    if (/\b(isi atan|is grubu|kaynak grup|arama yok|mesaj at|donus yoksa)\b/.test(n)) return false;
-    if (/(?:\+?90[\s().-]*)?0?5\d{2}[\s().-]*\d{3}[\s().-]*\d{2}[\s().-]*\d{2}/.test(line)) return false;
-    return true;
-  }).map(line => line.replace(/^[>*_~\s]+|[*_~]+$/g, "").trim()).filter(Boolean);
-
-  const parsed = parseJob(raw) || {};
-  let origin = parsed.origin || "";
-  let destination = parsed.destination || "";
-  let price = parsed.price || "";
-  if (!origin || !destination || !price) {
-    const routeLine = cleaned.find(line => /[-–—→>]/.test(line) && /\d{2,}/.test(line));
-    const match = routeLine && routeLine.match(/^(.+?)\s*[-–—→>]\s*(.+?)\s+(\d[\d.,]*\s*\+?)$/);
-    if (match) {
-      origin ||= match[1].trim();
-      destination ||= match[2].trim();
-      price ||= match[3].replace(/\s+/g, "");
-    }
-  }
-
-  const details = cleaned.filter(line => {
-    const n = normalize(line);
-    if (origin && n === normalize(origin)) return false;
-    if (destination && n === normalize(destination)) return false;
-    if (price && n.replace(/\s+/g, "") === normalize(price).replace(/\s+/g, "")) return false;
-    if (origin && destination && n.includes(normalize(origin)) && n.includes(normalize(destination))) return false;
-    if (/^(cikis|nereden|varis|nereye|ucret|fiyat)\s*[:=-]/.test(n)) return false;
-    return true;
-  });
-
-  const output = ["📥 ARKON İŞ AKTARIMI"];
-  if (origin || destination) output.push("📍 Güzergâh: " + (origin || "Belirtilmedi") + " → " + (destination || "Belirtilmedi"));
-  if (price) output.push("💰 Ücret: " + price);
-  if (details.length) output.push("📝 Detay: " + details.join(" · "));
-  output.push("📌 Kaynak Grup: " + (sourceGroup || "Kaynak grup"));
-  return output.join("\n");
+  const body = sanitizeForwardedJob(raw);
+  return [
+    "📥 ARKON İŞ AKTARIMI",
+    "Kaynak grup: " + (sourceGroup || "Kaynak grup"),
+    "",
+    body
+  ].filter((line, index) => index < 3 || line).join("\n");
 }
 
 function hasAdminSession(req) {
