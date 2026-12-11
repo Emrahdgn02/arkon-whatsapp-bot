@@ -19,7 +19,7 @@ const {
 const PORT = Number(process.env.PORT || 3000);
 const GROUP_NAME = process.env.GROUP_NAME || "Karanlık Deniz";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
-const ADMIN_SESSION_TOKEN = ADMIN_PASSWORD ? crypto.createHmac("sha256", ADMIN_PASSWORD).update("ARKON-admin-session").digest("hex") : "";
+const ADMIN_SESSION_TOKEN = ADMIN_PASSWORD ? crypto.createHmac("sha256", ADMIN_PASSWORD).update("ARKON-admin-session-v2").digest("hex") : "";
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, "..", "auth_info");
 const DATA_FILE = path.join(DATA_DIR, "arkon-data.json");
@@ -49,7 +49,9 @@ data.groups ||= [];
 data.monitoredGroupJids ||= [];
 
 function saveData() {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+  const tempFile = DATA_FILE + ".tmp";
+  fs.writeFileSync(tempFile, JSON.stringify(data, null, 2));
+  fs.renameSync(tempFile, DATA_FILE);
 }
 
 function normalize(value = "") {
@@ -62,6 +64,14 @@ function normalize(value = "") {
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function sanitizeForwardedJob(text) {
+  return String(text || "").split(/\r?\n/).filter(line => {
+    if (/(?:iletişim|iletisim|telefon|tel|whatsapp|numara)\s*[:=-]/i.test(line)) return false;
+    if (/(?:https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com)/i.test(line)) return false;
+    return true;
+  }).map(line => line.replace(/\b(?:\+?90[\s().-]*)?0?5\d{2}[\s().-]*\d{3}[\s().-]*\d{2}[\s().-]*\d{2}\b/g, "[iletişim bilgisi kaldırıldı]")).join("\n").trim();
 }
 
 function parseJob(text) {
@@ -99,26 +109,43 @@ function parseJob(text) {
 
 function hasAdminSession(req) {
   const cookie = (req.headers.cookie || "").split(";").map(x => x.trim()).find(x => x.startsWith("arkon_admin="));
-  return Boolean(ADMIN_SESSION_TOKEN && cookie && cookie.slice("arkon_admin=".length) === ADMIN_SESSION_TOKEN);
+  const value = cookie ? cookie.slice("arkon_admin=".length) : "";
+  if (!ADMIN_SESSION_TOKEN || value.length !== ADMIN_SESSION_TOKEN.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(value), Buffer.from(ADMIN_SESSION_TOKEN));
 }
 
 function isAdmin(req, res, next) {
   if (!ADMIN_PASSWORD) return res.status(503).send("ADMIN_PASSWORD ayarlanmamış.");
-  const supplied = req.get("x-admin-password") || req.query.password || "";
-  if (supplied === ADMIN_PASSWORD || hasAdminSession(req)) return next();
+  const supplied = req.get("x-admin-password") || "";
+  if (hasAdminSession(req) || (supplied.length === ADMIN_PASSWORD.length &&
+      crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(ADMIN_PASSWORD)))) return next();
   return res.status(401).send("Oturum süresi doldu. Yeniden giriş yap.");
 }
 
 const app = express();
+app.disable("etag");
+app.use((req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  next();
+});
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
 app.post("/admin-login", (req, res) => {
   if (!ADMIN_PASSWORD) return res.status(503).send("ADMIN_PASSWORD ayarlanmamış.");
   const supplied = String(req.body?.password || "");
-  if (supplied !== ADMIN_PASSWORD) return res.status(401).send("Şifre yanlış. Geri dönüp tekrar dene.");
+  const valid = supplied.length === ADMIN_PASSWORD.length &&
+    crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(ADMIN_PASSWORD));
+  if (!valid) return res.status(401).send("Şifre yanlış. Geri dönüp tekrar dene.");
   res.setHeader("Set-Cookie", "arkon_admin=" + ADMIN_SESSION_TOKEN + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=43200");
   res.redirect(303, "/");
+});
+
+app.get("/admin-logout", (req, res) => {
+  res.setHeader("Set-Cookie", "arkon_admin=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
+  res.redirect(303, "/?login=1");
 });
 
 app.get("/", (req, res) => {
@@ -142,7 +169,7 @@ button.secondary{background:#29364a}.muted{color:#9ba9bd;font-size:13px}
 pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;overflow:auto}
 </style>
 <h1>ARKON Yönetim Paneli</h1>
-<p class="muted">WhatsApp iş aktarımı ve sürücü yönetimi</p>
+<p class="muted">WhatsApp iş aktarımı ve sürücü yönetimi · <a href="/admin-logout" style="color:#9bbcff">Çıkış yap</a></p>
 <div class="panel">
  <button id="refreshBtn" type="button" onclick="loadData()">Verileri yenile</button><button id="qrBtn" class="secondary" type="button" onclick="loadQr()">QR / bağlantı</button>
  <div id="qrbox"></div>
@@ -191,15 +218,15 @@ function renderJobs(){
  ).join(''):'Aramayla eşleşen ilan yok.';
 }
 async function loadQr(){
- const r=await fetch("/api/qr");
+ const r=await fetch("/api/qr",{credentials:"same-origin",cache:"no-store"});
  if(!r.ok){document.getElementById("out").textContent=await r.text();return;}
  const d=await r.json(); const box=document.getElementById("qrbox");
  box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");
 }
 async function loadData(){
  try {
- document.getElementById('out').textContent='Şifre kontrol ediliyor, panel yükleniyor...';
- const r=await fetch('/api/data');
+ document.getElementById('out').textContent='Veriler sunucudan alınıyor...';
+ const r=await fetch('/api/data',{credentials:'same-origin',cache:'no-store'});
  if(!r.ok){document.getElementById('out').textContent=await r.text();return;}
  currentData=await r.json();
  renderDashboard();
@@ -232,6 +259,14 @@ async function setDriverStatus(phone,status){
  document.getElementById('out').textContent=r.ok?'Sürücü durumu güncellendi: '+phone+' → '+status:(result.error||'İşlem başarısız');
  if(r.ok) loadData();
 }
+window.addEventListener('error',event=>{
+ const out=document.getElementById('out');
+ if(out) out.textContent='Panel JavaScript hatası: '+(event.message||'bilinmeyen hata');
+});
+window.addEventListener('unhandledrejection',event=>{
+ const out=document.getElementById('out');
+ if(out) out.textContent='Panel işlem hatası: '+(event.reason?.message||event.reason||'bilinmeyen hata');
+});
 loadData();
 </script></html>`);
 });
@@ -239,7 +274,7 @@ loadData();
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
 app.get("/api/data", isAdmin, (req, res) => res.json({ ...data, botConnected: whatsappConnected }));
 app.post("/api/driver-status", isAdmin, (req, res) => {
-  const phone = String(req.body?.phone || "").replace(/\\D/g, "");
+  const phone = String(req.body?.phone || "").replace(/\D/g, "");
   const status = req.body?.status;
   if (!phone || !["BOŞ", "DOLU"].includes(status)) {
     return res.status(400).json({ error: "Telefon veya durum geçersiz." });
@@ -303,15 +338,16 @@ async function startWhatsApp() {
       console.log("ARKON WhatsApp bağlantısı kuruldu.");
       const groups = await sock.groupFetchAllParticipating();
       data.groups = Object.values(groups).map(g => ({ id: g.id, subject: g.subject || "İsimsiz grup" }));
-      const target = Object.values(groups).find(g => normalize(g.subject) === normalize(GROUP_NAME));
+      const target = Object.values(groups).find(g => normalize(g.subject) === normalize(data.groupSubject || GROUP_NAME));
       if (target) {
         data.groupJid = target.id;
         data.groupSubject = target.subject;
         saveData();
         console.log("Hedef grup bulundu:", target.subject);
       } else {
-        console.log("Hedef grup bulunamadı. Bot numarasını gruba ekle:", GROUP_NAME);
+        console.log("Hedef grup bulunamadı. Bot numarasını gruba ekle:", data.groupSubject || GROUP_NAME);
       }
+      saveData();
     }
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
@@ -379,22 +415,27 @@ async function startWhatsApp() {
       const job = parseJob(body);
       if (job) {
         const sourceGroup = data.groups.find(group => group.id === jid);
+        const fingerprint = crypto.createHash("sha256").update(normalize(body)).digest("hex");
+        if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
+        job.id = Date.now().toString();
+        job.fingerprint = fingerprint;
+        job.groupJid = jid;
         if (jid !== data.groupJid) {
-          const fingerprint = crypto.createHash("sha256").update(normalize(body)).digest("hex");
-          if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
-          job.id = Date.now().toString();
-          job.fingerprint = fingerprint;
-          job.groupJid = jid;
+          if (!data.groupJid) {
+            console.error("İş yakalandı ancak hedef grup seçilmedi; aktarım yapılmadı.");
+            continue;
+          }
           job.sourceGroup = sourceGroup?.subject || "Kaynak grup";
           data.jobs.unshift(job);
+          data.jobs = data.jobs.slice(0, 1000);
           saveData();
-          const forwarded = "📥 ARKON İŞ AKTARIMI\nKaynak grup: " + job.sourceGroup + "\n\n" + body;
+          const forwardedBody = sanitizeForwardedJob(body);
+          const forwarded = "📥 ARKON İŞ AKTARIMI\nKaynak grup: " + job.sourceGroup + "\n\n" + forwardedBody;
           await sock.sendMessage(data.groupJid, { text: forwarded });
           continue;
         }
-        job.id = Date.now().toString();
-        job.groupJid = jid;
         data.jobs.unshift(job);
+        data.jobs = data.jobs.slice(0, 1000);
         const originKey = normalize(job.origin || "");
         const matches = Object.values(data.drivers).filter(driver =>
           driver.status === "BOŞ" &&
