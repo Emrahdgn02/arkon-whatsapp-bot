@@ -90,15 +90,6 @@ function parseJob(text) {
   return job;
 }
 
-function normalizePhone(value) {
-  let digits = String(value || "").replace(/\D/g, "");
-  if (digits.startsWith("00")) digits = digits.slice(2);
-  if (digits.startsWith("0") && digits.length === 11) digits = "90" + digits.slice(1);
-  else if (digits.length === 10) digits = "90" + digits;
-  if (digits.length < 10 || digits.length > 15) return "";
-  return digits;
-}
-
 function isAdmin(req, res, next) {
   if (!ADMIN_PASSWORD) return res.status(503).send("ADMIN_PASSWORD ayarlanmamış.");
   const supplied = req.get("x-admin-password") || req.query.password || "";
@@ -363,12 +354,7 @@ async function startWhatsApp() {
           job.sourceGroup = sourceGroup?.subject || "Kaynak grup";
           data.jobs.unshift(job);
           saveData();
-          const senderPhone = normalizePhone(phone);
-          const contactPhone = normalizePhone(job.contactPhone) || senderPhone;
-          const contactLine = contactPhone
-            ? "\n📲 İletişim: https://wa.me/" + contactPhone
-            : "\n📲 İletişim numarası alınamadı; ilan sahibinden numara istenmeli.";
-          const forwarded = "📥 ARKON İŞ AKTARIMI\nKaynak grup: " + job.sourceGroup + "\n\n" + body + contactLine;
+          const forwarded = "📥 ARKON İŞ AKTARIMI\nKaynak grup: " + job.sourceGroup + "\n\n" + body;
           await sock.sendMessage(data.groupJid, { text: forwarded });
           continue;
         }
