@@ -59,10 +59,21 @@ function normalize(value = "") {
 
 function parseJob(text) {
   const lines = text.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-  const isJob = /^(iş|is)\s*(var|:)?$|^(yeni\s+iş|yeni\s+is)$/i.test(lines[0] || "");
+  const firstLine = lines[0] || "";
+  const job = { raw: text, createdAt: new Date().toISOString() };
+
+  // Kısa ilan biçimi: "DARICA - SAW 800+"
+  const compact = firstLine.match(/^(.+?)\s*[-–—→>]\s*(.+?)\s+(\d[\d.,]*\s*\+?)$/i);
+  if (compact) {
+    job.origin = compact[1].trim();
+    job.destination = compact[2].trim();
+    job.price = compact[3].replace(/\s+/g, "");
+    return job;
+  }
+
+  const isJob = /^(iş|is)\s*(var|:)?$|^(yeni\s+iş|yeni\s+is)$/i.test(firstLine);
   if (!isJob) return null;
 
-  const job = { raw: text, createdAt: new Date().toISOString() };
   for (const line of lines.slice(1)) {
     const match = line.match(/^(çıkış|cikis|nereden|varış|varis|nereye|ücret|ucret|fiyat|iletişim|iletisim)\s*[:=-]\s*(.+)$/i);
     if (!match) continue;
