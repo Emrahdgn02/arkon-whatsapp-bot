@@ -19,6 +19,7 @@ const {
 const PORT = Number(process.env.PORT || 3000);
 const GROUP_NAME = process.env.GROUP_NAME || "Karanlık Deniz";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+const ADMIN_SESSION_TOKEN = ADMIN_PASSWORD ? crypto.createHmac("sha256", ADMIN_PASSWORD).update("ARKON-admin-session").digest("hex") : "";
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, "..", "auth_info");
 const DATA_FILE = path.join(DATA_DIR, "arkon-data.json");
@@ -96,18 +97,33 @@ function parseJob(text) {
   return job;
 }
 
+function hasAdminSession(req) {
+  const cookie = (req.headers.cookie || "").split(";").map(x => x.trim()).find(x => x.startsWith("arkon_admin="));
+  return Boolean(ADMIN_SESSION_TOKEN && cookie && cookie.slice("arkon_admin=".length) === ADMIN_SESSION_TOKEN);
+}
+
 function isAdmin(req, res, next) {
   if (!ADMIN_PASSWORD) return res.status(503).send("ADMIN_PASSWORD ayarlanmamış.");
   const supplied = req.get("x-admin-password") || req.query.password || "";
-  if (supplied !== ADMIN_PASSWORD) return res.status(401).send("Yetkisiz erişim.");
-  next();
+  if (supplied === ADMIN_PASSWORD || hasAdminSession(req)) return next();
+  return res.status(401).send("Oturum süresi doldu. Yeniden giriş yap.");
 }
 
 const app = express();
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
+
+app.post("/admin-login", (req, res) => {
+  if (!ADMIN_PASSWORD) return res.status(503).send("ADMIN_PASSWORD ayarlanmamış.");
+  const supplied = String(req.body?.password || "");
+  if (supplied !== ADMIN_PASSWORD) return res.status(401).send("Şifre yanlış. Geri dönüp tekrar dene.");
+  res.setHeader("Set-Cookie", "arkon_admin=" + ADMIN_SESSION_TOKEN + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=43200");
+  res.redirect(303, "/");
+});
 
 app.get("/", (req, res) => {
   res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  if (!hasAdminSession(req)) return res.type("html").send('<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARKON Giriş</title><body style="font:16px Arial;background:#0d121b;color:#eef2f8;max-width:420px;margin:15vh auto;padding:20px"><h1 style="color:#9bbcff">ARKON</h1><p>Yönetim paneline giriş</p><form method="post" action="/admin-login"><input name="password" type="password" required autofocus autocomplete="current-password" placeholder="Yönetici şifresi" style="padding:14px;width:92%;margin:8px 0;background:#151e2c;color:white;border:1px solid #344158;border-radius:8px"><button type="submit" style="padding:13px 20px;background:#356bd6;color:white;border:0;border-radius:8px;width:100%">Giriş yap</button></form></body></html>');
   res.type("html").send(`<!doctype html>
 <html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ARKON Yönetim</title>
