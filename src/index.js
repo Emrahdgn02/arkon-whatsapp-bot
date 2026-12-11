@@ -167,6 +167,40 @@ function parseJob(text) {
   return job;
 }
 
+
+function jobMatchesDistrict(job, districtKey) {
+  const origin = normalize(job?.origin || "");
+  const district = normalize(districtKey || "");
+  if (!origin || !district) return false;
+  return origin === district || origin.startsWith(district + " ") || origin.startsWith(district + "-");
+}
+
+async function notifyDriverAboutMatchingJobs(driver) {
+  if (!driver?.phone || driver.status !== "BOŞ" || !driver.districtKey || !activeSocket) return;
+  const jid = driver.phone.replace(/\\D/g, "") + "@s.whatsapp.net";
+  for (const job of data.jobs) {
+    if (!jobMatchesDistrict(job, driver.districtKey)) continue;
+    job.notifiedDriverPhones ||= [];
+    if (job.notifiedDriverPhones.includes(driver.phone)) continue;
+    try {
+      await activeSocket.sendMessage(jid, { text: "📍 BÖLGENİZE UYGUN İŞ BULUNDU\\n" + (job.raw || "") + "\\n\\nKaynak grup: " + (job.sourceGroup || "Kaynak grup") });
+      job.notifiedDriverPhones.push(driver.phone);
+      saveData();
+    } catch (error) {
+      console.error("Şoföre eşleşen iş gönderilemedi:", driver.phone, error?.message || error);
+    }
+  }
+}
+
+async function notifyAvailableDriversAboutJob(job) {
+  if (!job || !activeSocket) return;
+  for (const driver of Object.values(data.drivers)) {
+    if (driver.status === "BOŞ" && jobMatchesDistrict(job, driver.districtKey)) {
+      await notifyDriverAboutMatchingJobs(driver);
+    }
+  }
+}
+
 function isJobPost(text) {
   const raw = String(text || "").trim();
   if (!raw) return false;
@@ -637,8 +671,9 @@ async function startWhatsApp() {
             };
             data.events.unshift({ at: now, type: isAvailable ? "BOŞ" : "DOLU", phone: driverPhone, name: data.drivers[driverPhone].name, district });
             saveData();
+            if (isAvailable) await notifyDriverAboutMatchingJobs(data.drivers[driverPhone]);
             await sock.sendMessage(jid, { text: isAvailable
-              ? "✅ " + data.drivers[driverPhone].name + " BOŞ olarak kaydedildi." + (district ? " Bölge: " + district : "")
+              ? "✅ " + data.drivers[driverPhone].name + " BOŞ olarak kaydedildi." + (district ? " Bölge: " + district : "") + " Eşleşen işler özelden gönderilecek."
               : "✅ " + data.drivers[driverPhone].name + " DOLU olarak kaydedildi." });
             continue;
           }
@@ -679,9 +714,12 @@ async function startWhatsApp() {
             console.log("ARKON TEKRAR İLANI ATLADI:", sourceGroup?.subject || jid);
             continue;
           }
+          const parsedJob = parseJob(body) || {};
           const sourceJob = {
+            ...parsedJob,
             id: Date.now().toString(), raw: body, createdAt: now, fingerprint,
-            groupJid: jid, sourceGroup: sourceGroup?.subject || "Kaynak grup"
+            groupJid: jid, sourceGroup: sourceGroup?.subject || "Kaynak grup",
+            notifiedDriverPhones: []
           };
           const forwarded = formatForwardedJob(body, sourceJob.sourceGroup);
           if (!data.groupJid) {
@@ -700,6 +738,7 @@ async function startWhatsApp() {
           data.jobs.unshift(sourceJob);
           data.jobs = data.jobs.slice(0, 1000);
           saveData();
+          await notifyAvailableDriversAboutJob(sourceJob);
           continue;
         }
 
