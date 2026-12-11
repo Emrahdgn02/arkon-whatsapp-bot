@@ -175,6 +175,8 @@ function renderJobs(){
  ).join(''):'Aramayla eşleşen ilan yok.';
 }
 async function loadQr(){\n const r=await fetch("/api/qr",{headers:{"x-admin-password":document.getElementById("pw").value}});\n if(!r.ok){document.getElementById("out").textContent=await r.text();return;}\n const d=await r.json(); const box=document.getElementById("qrbox");\n box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");\n}\nasync function loadData(){
+ try {
+ document.getElementById('out').textContent='Şifre kontrol ediliyor, panel yükleniyor...';
  const r=await fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}});
  if(!r.ok){document.getElementById('out').textContent=await r.text();return;}
  currentData=await r.json();
@@ -192,6 +194,9 @@ async function loadQr(){\n const r=await fetch("/api/qr",{headers:{"x-admin-pass
  });
  targetSelect.onchange=()=>{root.innerHTML='';groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{const label=document.createElement('label');label.style.display='block';label.style.padding='8px';const cb=document.createElement('input');cb.type='checkbox';cb.value=g.id;cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);label.append(cb,document.createTextNode(' '+g.subject));root.append(label);});};
  document.getElementById('out').textContent='Botun bulunduğu grup sayısı: '+groups.length+' | Seçili kaynak grup: '+(currentData.monitoredGroupJids||[]).length;
+ } catch(error) {
+  document.getElementById('out').textContent='Panel yüklenemedi: '+(error?.message||error)+' — tekrar dene.';
+ }
 }
 async function saveGroups(){
  const groupJids=[...document.querySelectorAll('#groups input:checked')].map(x=>x.value);
