@@ -132,12 +132,12 @@ function parseJob(text) {
   const job = { raw: text, createdAt: new Date().toISOString() };
 
   // Kısa ilan biçimi: "DARICA - SAW 800+"; alt satırlardaki iletişim bilgilerini de tara.
-  const compact = firstLine.match(/^(.+?)\s*[-–—→>]\s*(.+?)\s+(\d[\d.,]*\s*\+?)$/i);
+  const compact = firstLine.match(/^(.+?)\s*[-–—→>]\s*(.+?)\s+(\d[\d.,]*\s*\+*)$/i);
   if (compact) {
     job.origin = compact[1].trim();
     job.destination = compact[2].trim();
     job.price = compact[3].replace(/\s+/g, "");
-  } else if (lines.length >= 3 && /^\d[\d.,]*(?:\s*\+\s*\d[\d.,]*)*\s*\+?$/.test(lines[lines.length - 1])) {
+  } else if (lines.length >= 3 && /^\d[\d.,]*(?:\s*\+\s*\d[\d.,]*)*\s*\+*$/.test(lines[lines.length - 1])) {
     // Çok satırlı ilan biçimi: çıkış, varış ve son satırda ücret (örn. 800+200).
     job.origin = lines[0];
     job.destination = lines[1];
