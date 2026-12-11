@@ -182,7 +182,12 @@ function isJobPost(text) {
   const shortRoute = lines.some(line =>
     /^.{2,}?\s*[-–—→>]\s*[\p{L}\d ().]+?\s+\d{2,}(?:[.,]\d+)?\s*\+?$/iu.test(line)
   );
-  if (shortRoute) return true;
+  // Bazı kaynak gruplar kısa ilanı tire kullanmadan yazar: "ESENYURT ATAŞEHİR 1400++".
+  // En az iki konum kelimesi ve satır sonunda ücret varsa ilan kabul edilir.
+  const compactDistrictRoute = lines.some(line =>
+    /^[\p{L}][\p{L}.'’()/-]*(?:\s+[\p{L}][\p{L}.'’()/-]*){1,4}\s+\d{2,}(?:[.,]\d+)?(?:\s*\+\s*\d{2,}(?:[.,]\d+)?)*\s*\+*$/iu.test(line)
+  );
+  if (shortRoute || compactDistrictRoute) return true;
 
   const explicitJob = /\b(is var|isimiz var|yeni is|is aktarimi|transfer|arac lazim|sofor lazim|surucu lazim)\b/i.test(normalizedText);
   const hasRouteOrTripDetail = /[-–—→>]/.test(raw) || hasDistance ||
