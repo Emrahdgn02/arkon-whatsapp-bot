@@ -107,6 +107,7 @@ const app = express();
 app.use(express.json());
 
 app.get("/", (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   res.type("html").send(`<!doctype html>
 <html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ARKON Yönetim</title>
@@ -128,7 +129,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 <p class="muted">WhatsApp iş aktarımı ve sürücü yönetimi</p>
 <div class="panel">
  <input id="pw" type="password" placeholder="Yönetici şifresi">
- <button id="refreshBtn" type="button">Paneli yenile</button><button id="qrBtn" class="secondary" type="button">QR / bağlantı</button>
+ <button id="refreshBtn" type="button" onclick="document.getElementById('out').textContent='Buton çalıştı, istek gönderiliyor...';loadData()">Paneli yenile</button><button id="qrBtn" class="secondary" type="button" onclick="loadQr()">QR / bağlantı</button>
  <div id="qrbox"></div>
 </div>
 <div class="cards">
@@ -149,8 +150,6 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 <pre id="out">Yönetici şifresini girip Paneli yenile.</pre>
 <script>
 let currentData=null;
-document.getElementById('refreshBtn').addEventListener('click', loadData);
-document.getElementById('qrBtn').addEventListener('click', loadQr);
 function el(id){return document.getElementById(id);}
 function renderDashboard(){
  if(!currentData)return;
