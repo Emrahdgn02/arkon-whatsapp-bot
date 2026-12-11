@@ -612,6 +612,38 @@ async function startWhatsApp() {
         const normalized = normalize(body);
         const now = new Date().toISOString();
 
+        if (isGroup && jid === data.groupJid) {
+          const availability = body.match(/^(?:(.+?)\\s+)?(boş|bos)$/i);
+          const groupDriverPhoneJid = [message.key?.participantAlt, message.key?.participant]
+            .filter(value => typeof value === "string")
+            .find(value => value.endsWith("@s.whatsapp.net"));
+          if (availability || /^dolu$/i.test(normalized)) {
+            if (!groupDriverPhoneJid) {
+              await sock.sendMessage(jid, { text: "ARKON: Numaranı eşleştiremedim. Şoförün kayıtlı WhatsApp numarasıyla yazmalı." });
+              continue;
+            }
+            const driverPhone = groupDriverPhoneJid.split("@")[0];
+            const existingDriver = data.drivers[driverPhone] || {};
+            const district = availability?.[1]?.trim() || existingDriver.district || "";
+            const isAvailable = Boolean(availability);
+            data.drivers[driverPhone] = {
+              ...existingDriver,
+              phone: driverPhone,
+              name: existingDriver.name || senderName,
+              district,
+              districtKey: district ? normalize(district) : (existingDriver.districtKey || ""),
+              status: isAvailable ? "BOŞ" : "DOLU",
+              updatedAt: now
+            };
+            data.events.unshift({ at: now, type: isAvailable ? "BOŞ" : "DOLU", phone: driverPhone, name: data.drivers[driverPhone].name, district });
+            saveData();
+            await sock.sendMessage(jid, { text: isAvailable
+              ? "✅ " + data.drivers[driverPhone].name + " BOŞ olarak kaydedildi." + (district ? " Bölge: " + district : "")
+              : "✅ " + data.drivers[driverPhone].name + " DOLU olarak kaydedildi." });
+            continue;
+          }
+        }
+
         if (isPrivate) {
           const availability = body.match(/^(.+?)\s+(boş|bos)$/i);
           if (availability) {
