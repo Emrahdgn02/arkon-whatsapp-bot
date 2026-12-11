@@ -361,8 +361,18 @@ function renderDashboard(){
 }
 function renderLeads(){
  if(!currentData)return;
- const leads=(currentData.leadRequests||[]).filter(l=>["ATANDI","BEKLIYOR"].includes(l.status)).slice(0,60);
- el("leadsList").innerHTML=leads.length?leads.map(l=>'<div class="item"><b>'+safe(l.name||"İsimsiz şoför")+'</b> <span class="pill">'+(l.status==="ATANDI"?"İŞ ATANDI":"YEDEK SIRADA")+'</span><br><span class="muted">'+safe(l.job||"İlan bilgisi yok")+'</span><br>'+safe(l.phone||"Numara yok")+'</div>').join(""):"Henüz talep yok.";
+ const leads=(currentData.leadRequests||[]).filter(l=>["ATANDI","BEKLIYOR"].includes(l.status)).sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0)).slice(0,100);
+ el("leadsList").innerHTML=leads.length?leads.map(l=>'<div class="item"><b>'+safe(l.name||"İsimsiz şoför")+'</b> <span class="pill">'+(l.status==="ATANDI"?"İŞ ATANDI":"ATAMA BEKLİYOR")+'</span><br><span class="muted">'+safe(l.job||"İlan bilgisi yok")+'</span><br>'+safe(l.phone||"Numara yok")+' · '+safe(l.sourceGroup||"Kaynak grup")+(l.status==="BEKLIYOR"?'<br><button type="button" onclick="assignLead(\''+safe(l.id)+'\')">BU İŞİ BU ŞOFÖRE ATA</button>':'<br><span class="good">Bu talep atanmış.</span>')+'</div>').join(""):"Henüz şoför talebi yok.";
+}
+async function assignLead(leadId){
+ const button=[...document.querySelectorAll("#leadsList button")].find(b=>b.getAttribute("onclick")?.includes(leadId));
+ if(button){button.disabled=true;button.textContent="ATANIYOR...";}
+ try{
+  const r=await fetch("/api/assign-job",{method:"POST",headers:{"content-type":"application/json"},credentials:"same-origin",body:JSON.stringify({leadId})});
+  const result=await r.json().catch(()=>({error:"Sunucu yanıtı okunamadı."}));
+  el("out").textContent=r.ok?"İş şoföre atandı. WhatsApp bildirimi gönderim durumu kayıt altına alındı.":(result.error||"Atama yapılamadı.");
+  await loadData();
+ }catch(error){el("out").textContent="Atama isteği başarısız: "+(error.message||error);if(button){button.disabled=false;button.textContent="BU İŞİ BU ŞOFÖRE ATA";}}
 }
 function renderJobs(){
  if(!currentData)return;
@@ -512,7 +522,14 @@ app.post("/api/assign-job", isAdmin, (req, res) => {
   if (driver) { driver.status = "DOLU"; driver.updatedAt = now; }
   data.events.unshift({ at: now, type: "İŞ ATANDI", phone: lead.phone || "", name: lead.name || "Şoför", jobId: job.id });
   saveData();
-  res.json({ ok: true, jobId: job.id, leadId });
+  const targetJid = job.targetGroupJid || data.groupJid;
+  const assignmentText = "✅ İŞ ATANDI\\nŞoför: " + (lead.name || "Şoför") + "\\nTelefon: " + (lead.phone || "Kayıtlı numara") + "\\n\\n" + (job.raw || job.job || "İlan");
+  if (activeSocket && whatsappConnected) {
+    const privateJid = lead.senderJid || (lead.phone ? String(lead.phone).replace(/\\D/g, "") + "@s.whatsapp.net" : "");
+    if (privateJid) activeSocket.sendMessage(privateJid, { text: "✅ Talep ettiğin iş sana atandı.\\n\\n" + (job.raw || "İlan bilgisi") }).catch(error => console.error("Şoför atama özel bildirimi gönderilemedi:", error?.message || error));
+    if (targetJid) activeSocket.sendMessage(targetJid, { text: assignmentText, mentions: lead.phone ? [String(lead.phone).replace(/\\D/g, "") + "@s.whatsapp.net"] : [] }).catch(error => console.error("Grup atama bildirimi gönderilemedi:", error?.message || error));
+  }
+  res.json({ ok: true, jobId: job.id, leadId, notificationQueued: Boolean(activeSocket && whatsappConnected) });
 });
 app.get("/api/qr", isAdmin, (req, res) => res.json({ qr: currentQrDataUrl, connected: whatsappConnected }));
 app.post("/api/monitored-groups", isAdmin, (req, res) => {
