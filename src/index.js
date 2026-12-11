@@ -474,7 +474,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
 </details>
 <pre id="out">Panel yükleniyor...</pre>
-<script src="/panel.js?v=20261211-4" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
+<script src="/panel.js?v=20261211-5" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
 </body></html>`);
 });
 
@@ -529,6 +529,9 @@ app.post("/api/assign-job", isAdmin, (req, res) => {
     if (targetJid) activeSocket.sendMessage(targetJid, { text: assignmentText, mentions: lead.phone ? [String(lead.phone).replace(/\D/g, "") + "@s.whatsapp.net"] : [] }).catch(error => console.error("Grup atama bildirimi gönderilemedi:", error?.message || error));
   }
   res.json({ ok: true, jobId: job.id, leadId, notificationQueued: Boolean(activeSocket && whatsappConnected) });
+});
+app.get("/qr", isAdmin, (req, res) => {
+  res.type("html").send(`<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5"><title>WhatsApp QR</title><body style="font:16px Arial;background:#0d121b;color:#eef2f8;text-align:center;padding:24px"><h2>WhatsApp bağlantısı</h2>${whatsappConnected ? "<h3>WhatsApp zaten bağlı.</h3>" : currentQrDataUrl ? '<img alt="WhatsApp QR" style="width:min(88vw,360px);background:white;padding:12px;border-radius:12px" src="' + currentQrDataUrl + '"><p>Diğer telefondan WhatsApp → Bağlı cihazlar → Cihaz bağla ile okut.</p>' : "<p>QR henüz hazır değil. Sayfa 5 saniyede bir yenileniyor.</p>"}<p><a style="color:#9bbcff" href="/">Yönetim paneline dön</a></p></body></html>`);
 });
 app.get("/api/qr", isAdmin, (req, res) => res.json({ qr: currentQrDataUrl, connected: whatsappConnected }));
 app.post("/api/monitored-groups", isAdmin, (req, res) => {
