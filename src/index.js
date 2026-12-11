@@ -227,7 +227,7 @@ async function saveGroups(){
  document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();
 }
 async function setDriverStatus(phone,status){
- const r=await fetch('/api/driver-status',{method:'POST',headers:{'content-type':'application/json','x-admin-password':document.getElementById('pw').value},body:JSON.stringify({phone,status})});
+ const r=await fetch('/api/driver-status',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({phone,status})});
  const result=await r.json().catch(()=>({error:'İşlem başarısız'}));
  document.getElementById('out').textContent=r.ok?'Sürücü durumu güncellendi: '+phone+' → '+status:(result.error||'İşlem başarısız');
  if(r.ok) loadData();
