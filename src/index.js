@@ -135,45 +135,41 @@ function createJobFingerprint(text) {
 }
 
 function parseJob(text) {
-  const lines = text.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const lines = String(text || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const firstLine = lines[0] || "";
   const job = { raw: text, createdAt: new Date().toISOString() };
-
-  // Kısa ilan biçimi: "DARICA - SAW 800+"; alt satırlardaki iletişim bilgilerini de tara.
-  const compact = firstLine.match(/^(.+?)\s*[-–—→>]\s*(.+?)\s+(\d[\d.,]*\s*\+*)$/i);
+  const compact = firstLine.match(/^(.+?)\s*[-–—→>\/]+\s*(.+?)\s+(\d[\d.,]*\s*\+*)$/i);
   if (compact) {
-    job.origin = compact[1].trim();
-    job.destination = compact[2].trim();
-    job.price = compact[3].replace(/\s+/g, "");
-  } else if (lines.length >= 3 && /^\d[\d.,]*(?:\s*\+\s*\d[\d.,]*)*\s*\+*$/.test(lines[lines.length - 1])) {
-    // Çok satırlı ilan biçimi: çıkış, varış ve son satırda ücret (örn. 800+200).
-    job.origin = lines[0];
-    job.destination = lines[1];
-    job.price = lines[lines.length - 1].replace(/\s+/g, "");
+    job.origin = compact[1].trim(); job.destination = compact[2].trim(); job.price = compact[3].replace(/\s+/g, "");
   } else {
-    const firstKey = normalize(firstLine);
-    const isJob = ["is", "is var", "yeni is"].includes(firstKey);
-    if (!isJob) return null;
-    for (const line of lines.slice(1)) {
-      const match = line.match(/^([^:=-]+)\s*[:=-]\s*(.+)$/);
-      if (!match) continue;
-      const key = normalize(match[1]);
-      const value = match[2].trim();
-      if (!["cikis", "nereden", "varis", "nereye", "ucret", "fiyat", "iletisim", "telefon", "tel", "whatsapp"].includes(key)) continue;
-      if (["cikis", "nereden"].includes(key)) job.origin = value;
-      if (["varis", "nereye"].includes(key)) job.destination = value;
-      if (["ucret", "fiyat"].includes(key)) job.price = value;
-      if (["iletisim", "telefon", "tel", "whatsapp"].includes(key)) job.contact = value;
+    const fareLine = firstLine.replace(/[👉➡️→]/gu, " ").replace(/\s+/g, " ").trim().match(/^(.+?)\s+(\d[\d.,]*(?:\s*\+\s*\d[\d.,]*)*\s*\+*)$/u);
+    if (fareLine) {
+      const parts = fareLine[1].replace(/\s*\/\s*/g, " ").trim().split(/\s+/);
+      if (parts.length >= 2) { job.origin = parts[0]; job.destination = parts.slice(1).join(" "); job.price = fareLine[2].replace(/\s+/g, ""); }
+    }
+    if (!job.origin && lines.length >= 3 && /^\d[\d.,]*(?:\s*\+\s*\d[\d.,]*)*\s*\+*$/.test(lines[lines.length - 1])) {
+      job.origin = lines[0]; job.destination = lines[1]; job.price = lines[lines.length - 1].replace(/\s+/g, "");
+    }
+    if (!job.origin) {
+      const firstKey = normalize(firstLine);
+      if (!["is", "is var", "yeni is"].includes(firstKey)) return null;
+      for (const line of lines.slice(1)) {
+        const match = line.match(/^([^:=-]+)\s*[:=-]\s*(.+)$/);
+        if (!match) continue;
+        const key = normalize(match[1]), value = match[2].trim();
+        if (!["cikis", "nereden", "varis", "nereye", "ucret", "fiyat", "iletisim", "telefon", "tel", "whatsapp"].includes(key)) continue;
+        if (["cikis", "nereden"].includes(key)) job.origin = value;
+        if (["varis", "nereye"].includes(key)) job.destination = value;
+        if (["ucret", "fiyat"].includes(key)) job.price = value;
+        if (["iletisim", "telefon", "tel", "whatsapp"].includes(key)) job.contact = value;
+      }
     }
   }
-
-  // İletişim satırındaki numarayı önceliklendir.
   const contactText = job.contact || lines.find(line => /(?:iletişim|iletisim|telefon|tel|whatsapp)\s*[:=-]/i.test(line)) || "";
   const contactMatch = contactText.match(/(?:\+?\d[\d\s().-]{7,}\d)/);
   if (contactMatch) job.contactPhone = contactMatch[0].replace(/\D/g, "");
-  return job;
+  return job.origin || job.destination || job.price ? job : null;
 }
-
 
 function jobMatchesDistrict(job, districtKey) {
   const origin = normalize(job?.origin || "");
@@ -249,9 +245,10 @@ function isJobPost(text) {
   );
   // Bazı kaynak gruplar kısa ilanı tire kullanmadan yazar: "ESENYURT ATAŞEHİR 1400++".
   // En az iki konum kelimesi ve satır sonunda ücret varsa ilan kabul edilir.
-  const compactDistrictRoute = lines.some(line =>
-    /^[\p{L}][\p{L}.'’()/-]*(?:\s+[\p{L}][\p{L}.'’()/-]*){1,4}\s+\d{2,}(?:[.,]\d+)?(?:\s*\+\s*\d{2,}(?:[.,]\d+)?)*\s*\+*$/iu.test(line)
-  );
+  const compactDistrictRoute = lines.some(line => {
+    const cleaned = line.replace(/[👉➡️→]/gu, " ").replace(/[⭐🔥⚡📍💰🏁]/gu, " ").replace(/\s+/g, " ").trim();
+    return /^[\p{L}\d][\p{L}\d.'’()/-]*(?:\s+[\p{L}\d][\p{L}\d.'’()/-]*){1,6}\s+\d[\d.,]*(?:\s*\+\s*\d[\d.,]*)*\s*\+*$/iu.test(cleaned);
+  });
   if (shortRoute || compactDistrictRoute) return true;
 
   const explicitJob = /\b(is var|isimiz var|yeni is|is aktarimi|transfer|arac lazim|sofor lazim|surucu lazim)\b/i.test(normalizedText);
@@ -477,16 +474,16 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 </div>
 <div class="panel"><h2>Şoför talepleri</h2><p class="muted">V yazan şoförler burada görünür. Atama için tek dokunuş yeterli.</p><div id="leadsList" class="muted">Henüz talep yok.</div></div>
 <div class="panel"><h2>İlçe iş eşleşmeleri</h2><p class="muted">Özelden gönderilen eşleşmeler burada görünür.</p><div id="matchEvents" class="muted">Henüz ilçe eşleşmesi yok.</div></div>
-<details class="panel"><summary style="cursor:pointer;font-weight:700;color:#dce7fb">İş ilanları</summary><input id="jobSearch" placeholder="İlanlarda ara..." oninput="renderJobs()"><div id="jobsList" class="muted">Henüz veri yok.</div></details>
+<details class="panel" open><summary style="cursor:pointer;font-weight:700;color:#dce7fb">İş ilanları · son 30 ilan</summary><input id="jobSearch" placeholder="İlanlarda ara..." oninput="renderJobs()"><div id="jobsList" class="muted">Henüz veri yok.</div></details>
 <details class="panel"><summary style="cursor:pointer;font-weight:700;color:#dce7fb">Şoför listesi / kayıt</summary><p><input id="driverName" placeholder="Şoför adı"><input id="driverPhone" placeholder="Telefon (05...)"><button onclick="registerDriver()">Şoförü kaydet</button></p><div id="driversList" class="muted">Henüz veri yok.</div></details>
-<details class="panel">
- <summary style="cursor:pointer;font-weight:700;color:#dce7fb">Grup aktarım ayarları</summary>
+<details class="panel" open>
+ <summary style="cursor:pointer;font-weight:700;color:#dce7fb">Grup aktarım ayarları · tüm gruplar</summary>
  <p class="muted">İşlerin alınacağı kaynak grupları ve aktarımın yapılacağı hedef grup.</p>
  <p><b>Hedef grup:</b> <select id="targetGroup"><option value="">Önce grupları getir</option></select></p>
- <div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
+ <div id="groups" style="max-height:420px;overflow:auto"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
 </details>
 <pre id="out">Panel yükleniyor...</pre>
-<script src="/panel.js?v=20261211-5" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
+<script src="/panel.js?v=20261212-1" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
 </body></html>`);
 });
 
