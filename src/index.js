@@ -86,13 +86,15 @@ function parseJob(text) {
     job.destination = compact[2].trim();
     job.price = compact[3].replace(/\s+/g, "");
   } else {
-    const isJob = /^(iş|is)\s*(var|:)?$|^(yeni\s+iş|yeni\s+is)$/i.test(firstLine);
+    const firstKey = normalize(firstLine);
+    const isJob = ["is", "is var", "yeni is"].includes(firstKey);
     if (!isJob) return null;
     for (const line of lines.slice(1)) {
-      const match = line.match(/^(çıkış|cikis|nereden|varış|varis|nereye|ücret|ucret|fiyat|iletişim|iletisim|telefon|tel|whatsapp)\s*[:=-]\s*(.+)$/i);
+      const match = line.match(/^([^:=-]+)\s*[:=-]\s*(.+)$/);
       if (!match) continue;
       const key = normalize(match[1]);
       const value = match[2].trim();
+      if (!["cikis", "nereden", "varis", "nereye", "ucret", "fiyat", "iletisim", "telefon", "tel", "whatsapp"].includes(key)) continue;
       if (["cikis", "nereden"].includes(key)) job.origin = value;
       if (["varis", "nereye"].includes(key)) job.destination = value;
       if (["ucret", "fiyat"].includes(key)) job.price = value;
