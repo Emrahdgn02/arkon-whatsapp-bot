@@ -366,15 +366,17 @@ function renderDashboard(){
  el("freeDrivers").textContent=drivers.filter(d=>d.status==="BOŞ").length;
  el("busyDrivers").textContent=drivers.filter(d=>d.status==="DOLU").length;
  renderJobs(); renderLeads(); renderEvents();
- el("driversList").innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||"").localeCompare(b.name||"")).map(d=>'<div class="item"><b>'+safe(d.name||"Şoför")+'</b> <span class="pill">'+safe(d.status||"BİLİNMİYOR")+'</span><br><span class="muted">'+safe(d.district||"Konum yok")+' · '+safe(d.phone||"")+'</span><br><button onclick="setDriverStatus(\''+safe(d.phone)+'\',\'BOŞ\')">BOŞ yap</button><button class="secondary" onclick="setDriverStatus(\''+safe(d.phone)+'\',\'DOLU\')">DOLU yap</button></div>').join(""):"Henüz sürücü kaydı yok.";
+ el("driversList").innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||"").localeCompare(b.name||"")).map(d=>'<div class="item"><b>'+safe(d.name||"Şoför")+'</b> <span class="pill">'+safe(d.status||"BİLİNMİYOR")+'</span><br><span class="muted">'+safe(d.district||"Konum yok")+' · '+safe(d.phone||"")+'</span><br><button data-driver-phone="'+safe(d.phone)+'" data-driver-status="BOŞ">BOŞ yap</button><button class="secondary" data-driver-phone="'+safe(d.phone)+'" data-driver-status="DOLU">DOLU yap</button></div>').join(""):"Henüz sürücü kaydı yok.";
+ el("driversList").querySelectorAll("button[data-driver-phone]").forEach(button=>button.addEventListener("click",()=>setDriverStatus(button.dataset.driverPhone,button.dataset.driverStatus)));
 }
 function renderLeads(){
  if(!currentData)return;
  const leads=(currentData.leadRequests||[]).filter(l=>["ATANDI","BEKLIYOR"].includes(l.status)).sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0)).slice(0,100);
- el("leadsList").innerHTML=leads.length?leads.map(l=>'<div class="item"><b>'+safe(l.name||"İsimsiz şoför")+'</b> <span class="pill">'+(l.status==="ATANDI"?"İŞ ATANDI":"ATAMA BEKLİYOR")+'</span><br><span class="muted">'+safe(l.job||"İlan bilgisi yok")+'</span><br>'+safe(l.phone||"Numara yok")+' · '+safe(l.sourceGroup||"Kaynak grup")+(l.status==="BEKLIYOR"?'<br><button type="button" onclick="assignLead(\''+safe(l.id)+'\')">BU İŞİ BU ŞOFÖRE ATA</button>':'<br><span class="good">Bu talep atanmış.</span>')+'</div>').join(""):"Henüz şoför talebi yok.";
+ el("leadsList").innerHTML=leads.length?leads.map(l=>'<div class="item"><b>'+safe(l.name||"İsimsiz şoför")+'</b> <span class="pill">'+(l.status==="ATANDI"?"İŞ ATANDI":"ATAMA BEKLİYOR")+'</span><br><span class="muted">'+safe(l.job||"İlan bilgisi yok")+'</span><br>'+safe(l.phone||"Numara yok")+' · '+safe(l.sourceGroup||"Kaynak grup")+(l.status==="BEKLIYOR"?'<br><button type="button" data-lead-id="'+safe(l.id)+'">BU İŞİ BU ŞOFÖRE ATA</button>':'<br><span class="good">Bu talep atanmış.</span>')+'</div>').join(""):"Henüz şoför talebi yok.";
+ el("leadsList").querySelectorAll("button[data-lead-id]").forEach(button=>button.addEventListener("click",()=>assignLead(button.dataset.leadId)));
 }
 async function assignLead(leadId){
- const button=[...document.querySelectorAll("#leadsList button")].find(b=>b.getAttribute("onclick")?.includes(leadId));
+ const button=[...document.querySelectorAll("#leadsList button[data-lead-id]")].find(b=>b.dataset.leadId===leadId);
  if(button){button.disabled=true;button.textContent="ATANIYOR...";}
  try{
   const r=await fetch("/api/assign-job",{method:"POST",headers:{"content-type":"application/json"},credentials:"same-origin",body:JSON.stringify({leadId})});
