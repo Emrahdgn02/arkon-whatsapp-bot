@@ -23,6 +23,12 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 const AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, "..", "auth_info");
 const DATA_FILE = path.join(DATA_DIR, "arkon-data.json");
 
+// Baileys bazen mesaj teslim/şifreleme tekrarlarında yakalanmamış Promise hatası üretebilir.
+// Bu hata yönetim panelinin Node sürecini kapatmasın; bağlantı olayları ayrıca yönetilir.
+process.on("unhandledRejection", error => {
+  console.error("ARKON yakalanmamış WhatsApp işlem hatası (süreç korunuyor):", error?.message || error);
+});
+
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(AUTH_DIR, { recursive: true });
 
