@@ -403,7 +403,7 @@ async function startWhatsApp() {
         if (!isJobPost(body)) continue;
         const sourceGroup = data.groups.find(group => group.id === jid);
         const fingerprint = createJobFingerprint(body);
-        if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
+        if (data.jobs.some(existing => existing.fingerprint === fingerprint || (existing.raw && createJobFingerprint(existing.raw) === fingerprint))) continue;
 
         const sourceJob = {
           id: Date.now().toString(),
