@@ -24,7 +24,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 // Keep the previous WhatsApp credentials untouched; the new socket gets an isolated,
 // persistent auth directory so a damaged Signal session cannot poison future reconnects.
 const LEGACY_AUTH_DIR = process.env.AUTH_DIR || path.join(__dirname, "..", "auth_info");
-const AUTH_DIR = path.join(DATA_DIR, "whatsapp-auth-v2");
+const AUTH_DIR = path.join(DATA_DIR, "whatsapp-auth-v3");
 const DATA_FILE = path.join(DATA_DIR, "arkon-data.json");
 
 // Baileys bazen mesaj teslim/şifreleme tekrarlarında yakalanmamış Promise hatası üretebilir.
@@ -42,7 +42,7 @@ if (path.resolve(LEGACY_AUTH_DIR) !== path.resolve(AUTH_DIR) && fs.existsSync(LE
   }
 }
 fs.mkdirSync(AUTH_DIR, { recursive: true });
-console.log("WhatsApp oturum dizini:", AUTH_DIR);
+console.log("WhatsApp oturum dizini:", AUTH_DIR, "(önceki oturum dosyaları korunuyor)");
 
 function loadData() {
   try {
@@ -472,10 +472,9 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <p class="muted">İşlerin alınacağı kaynak grupları ve aktarımın yapılacağı hedef grup.</p>
  <p><b>Hedef grup:</b> <select id="targetGroup"><option value="">Önce grupları getir</option></select></p>
  <div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
-</div>
-<pre id="out">Panel yükleniyor...</pre>
 </details>
-<script src="/panel.js?v=20261211-3" onload="if(typeof loadData==='function')loadData()" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
+<pre id="out">Panel yükleniyor...</pre>
+<script src="/panel.js?v=20261211-4" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
 </body></html>`);
 });
 
@@ -523,11 +522,11 @@ app.post("/api/assign-job", isAdmin, (req, res) => {
   data.events.unshift({ at: now, type: "İŞ ATANDI", phone: lead.phone || "", name: lead.name || "Şoför", jobId: job.id });
   saveData();
   const targetJid = job.targetGroupJid || data.groupJid;
-  const assignmentText = "✅ İŞ ATANDI\\nŞoför: " + (lead.name || "Şoför") + "\\nTelefon: " + (lead.phone || "Kayıtlı numara") + "\\n\\n" + (job.raw || job.job || "İlan");
+  const assignmentText = "✅ İŞ ATANDI\nŞoför: " + (lead.name || "Şoför") + "\nTelefon: " + (lead.phone || "Kayıtlı numara") + "\n\n" + (job.raw || job.job || "İlan");
   if (activeSocket && whatsappConnected) {
-    const privateJid = lead.senderJid || (lead.phone ? String(lead.phone).replace(/\\D/g, "") + "@s.whatsapp.net" : "");
-    if (privateJid) activeSocket.sendMessage(privateJid, { text: "✅ Talep ettiğin iş sana atandı.\\n\\n" + (job.raw || "İlan bilgisi") }).catch(error => console.error("Şoför atama özel bildirimi gönderilemedi:", error?.message || error));
-    if (targetJid) activeSocket.sendMessage(targetJid, { text: assignmentText, mentions: lead.phone ? [String(lead.phone).replace(/\\D/g, "") + "@s.whatsapp.net"] : [] }).catch(error => console.error("Grup atama bildirimi gönderilemedi:", error?.message || error));
+    const privateJid = lead.phone ? String(lead.phone).replace(/\D/g, "") + "@s.whatsapp.net" : (lead.senderJid || "");
+    if (privateJid) activeSocket.sendMessage(privateJid, { text: "✅ Talep ettiğin iş sana atandı.\n\n" + (job.raw || "İlan bilgisi") }).catch(error => console.error("Şoför atama özel bildirimi gönderilemedi:", error?.message || error));
+    if (targetJid) activeSocket.sendMessage(targetJid, { text: assignmentText, mentions: lead.phone ? [String(lead.phone).replace(/\D/g, "") + "@s.whatsapp.net"] : [] }).catch(error => console.error("Grup atama bildirimi gönderilemedi:", error?.message || error));
   }
   res.json({ ok: true, jobId: job.id, leadId, notificationQueued: Boolean(activeSocket && whatsappConnected) });
 });
@@ -806,14 +805,8 @@ async function startWhatsApp() {
                 const leadId = Date.now().toString() + "-" + Math.random().toString(36).slice(2, 8);
                 data.leadRequests.push({ id: leadId, jobId: requestedJob.id, job: requestedJob.raw || "İlan", sourceGroup: requestedJob.sourceGroup || "Kaynak grup", name: driver.name || senderName, phone: driver.phone || phone, senderJid: requestIdentity, driverKey, status: "BEKLIYOR", createdAt: now, replyMessageId: message.key?.id || null });
                 requestedJob.targetGroupJid = requestedJob.targetGroupJid || jid;
-                const occupied = data.leadRequests.some(item => item.jobId === requestedJob.id && item.status === "ATANDI");
                 saveData();
-                if (!occupied) {
-                  const assigned = assignNextLead(requestedJob);
-                  await sock.sendMessage(jid, { text: assigned ? "✅ İş otomatik olarak ilk talep eden şoföre atandı: " + assigned.name : "📥 Talebiniz yedek sıraya alındı." });
-                } else {
-                  await sock.sendMessage(jid, { text: "📥 Talebiniz yedek sıraya alındı." });
-                }
+                await sock.sendMessage(jid, { text: "📥 Şoför talebin kaydedildi. İş, yönetim panelinden sana atandığında bildirim alacaksın." });
               }
               continue;
             }
