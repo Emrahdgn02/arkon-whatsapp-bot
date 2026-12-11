@@ -110,6 +110,38 @@ function parseJob(text) {
   return job;
 }
 
+function isJobPost(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  if (parseJob(raw)) return true;
+
+  const lines = raw.split(/\\r?\\n/).map(line =>
+    line.replace(/^\\s*[>*_`~•▪️🔹📌]+\\s*/, "").replace(/[*_`~]/g, "").trim()
+  ).filter(Boolean);
+  const normalizedText = normalize(raw);
+  const hasFare = /\\b\\d{2,}(?:[.,]\\d+)?\\s*(?:tl|₺)?\\s*\\+?\\s*(?:\\d{2,})?\\s*\\+?\\b/i.test(raw) ||
+    /\\b\\d{3,}\\s*(?:tl|₺)\\b/i.test(raw);
+  const hasDistance = /\\b\\d+(?:[.,]\\d+)?\\s*km\\b/i.test(raw);
+  const hasJobContext = /\\b(acil|kayitli|bayan|bay|vip|transfer|havalimani|havaalani|airport|saw|istanbul havalimani|semt ici|sehir ici|sehirler arasi|gidis donus|tek yon|al is|birakis|yolcu|musteri|personel|otel|ucus|sofor|surucu|is aktarimi)\\b/i.test(normalizedText);
+
+  // "Üsküdar Sarıyer 21 km 1400+400 kayıtlı bayan acil" gibi serbest biçimli ilanlar.
+  if (hasDistance && hasFare && hasJobContext) return true;
+
+  // "DARICA - SAW 800+" ve benzeri güzergâh + ücret ilanları.
+  const routeWithFare = lines.some(line =>
+    /[\\-–—→>]/.test(line) &&
+    /\\d{2,}/.test(line) &&
+    normalize(line).split(" ").filter(Boolean).length >= 3
+  );
+  if (routeWithFare) return true;
+
+  // Açık iş/transfer ifadesi varsa yanında güzergâh, ücret veya yolculuk detayı da bulunmalı.
+  const explicitJob = /\\b(is var|isimiz var|yeni is|is aktarimi|transfer|arac lazim|sofor lazim|surucu lazim)\\b/i.test(normalizedText);
+  const hasRouteOrTripDetail = /[\\-–—→>]/.test(raw) || hasDistance ||
+    /\\b(saw|havalimani|havaalani|airport|gidis|donus|semt ici|km)\\b/i.test(normalizedText);
+  return explicitJob && (hasFare || hasRouteOrTripDetail);
+}
+
 function hasAdminSession(req) {
   const cookie = (req.headers.cookie || "").split(";").map(x => x.trim()).find(x => x.startsWith("arkon_admin="));
   const value = cookie ? cookie.slice("arkon_admin=".length) : "";
@@ -305,7 +337,9 @@ async function startWhatsApp() {
 
       const text = message.message.conversation ||
         message.message.extendedTextMessage?.text ||
-        message.message.imageMessage?.caption || "";
+        message.message.imageMessage?.caption ||
+        message.message.videoMessage?.caption ||
+        message.message.documentMessage?.caption || "";
       if (!text.trim()) continue;
 
       const sender = isGroup ? (message.key.participant || jid) : jid;
@@ -347,9 +381,9 @@ async function startWhatsApp() {
         continue;
       }
 
-      // Seçili kaynak gruplardaki tüm yazılı iş paylaşımlarını biçim filtresine takmadan hedefe aktar.
-      // Kaynak gruplar iş aktarım grupları olarak seçildiğinden her metin/caption paylaşımı korunur.
+      // Kaynak gruplardan yalnızca iş/transfer ilanlarını aktar; sohbet mesajlarını ele.
       if (jid !== data.groupJid) {
+        if (!isJobPost(body)) continue;
         const sourceGroup = data.groups.find(group => group.id === jid);
         const fingerprint = crypto.createHash("sha256").update(jid + "|" + normalize(body)).digest("hex");
         if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
