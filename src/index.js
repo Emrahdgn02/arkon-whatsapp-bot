@@ -99,24 +99,33 @@ pre{white-space:pre-wrap;background:#1c2431;padding:16px;border-radius:10px;over
 <h1>ARKON Yönetim Paneli</h1>
 <p>Yönetici şifresini girerek botun bulunduğu grupları görüntüle ve taranacak grupları seç.</p>
 <input id="pw" type="password" placeholder="Yönetici şifresi"> <button onclick="loadData()">Grupları getir</button>
-<p><button onclick="loadQr()">WhatsApp QR kodunu göster</button></p><div id="qrbox"></div><div id="groups"></div><p><button onclick="saveGroups()">Seçimi kaydet</button></p><pre id="out">Henüz grup listesi yüklenmedi.</pre>
+<p><button onclick="loadQr()">WhatsApp QR kodunu göster</button></p><div id="qrbox"></div>
+<p><b>Hedef grup:</b> <select id="targetGroup"><option value="">Önce grupları getir</option></select></p>
+<div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p><pre id="out">Henüz grup listesi yüklenmedi.</pre>
 <script>
 let currentData=null;
 async function loadQr(){\n const r=await fetch("/api/qr",{headers:{"x-admin-password":document.getElementById("pw").value}});\n if(!r.ok){document.getElementById("out").textContent=await r.text();return;}\n const d=await r.json(); const box=document.getElementById("qrbox");\n box.innerHTML=d.connected?"<p>WhatsApp zaten bağlı.</p>":(d.qr?'<img alt="WhatsApp QR kodu" style="width:280px;max-width:100%;background:white;padding:10px;border-radius:8px" src="'+d.qr+'"><p>WhatsApp > Bağlı cihazlar > Cihaz bağla bölümünden okut.</p>':"<p>QR henüz hazır değil. Birkaç saniye sonra tekrar dene.</p>");\n}\nasync function loadData(){
  const r=await fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}});
  if(!r.ok){document.getElementById('out').textContent=await r.text();return;}
  currentData=await r.json();
+ const targetSelect=document.getElementById('targetGroup'); targetSelect.innerHTML='';
+ const groups=currentData.groups||[];
+ const inferred=(groups.find(g=>g.id===currentData.groupJid)||groups.find(g=>g.subject==='Karanlık Deniz'))?.id||'';
+ groups.forEach(g=>{const option=document.createElement('option');option.value=g.id;option.textContent=g.subject;targetSelect.append(option);});
+ targetSelect.value=inferred;
  const root=document.getElementById('groups'); root.innerHTML='';
- (currentData.groups||[]).filter(g=>g.id!==currentData.groupJid).forEach(g=>{
+ groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{
   const label=document.createElement('label'); label.style.display='block'; label.style.padding='8px';
   const cb=document.createElement('input'); cb.type='checkbox'; cb.value=g.id; cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);
   label.append(cb,document.createTextNode(' '+g.subject)); root.append(label);
  });
- document.getElementById('out').textContent='Botun bulunduğu grup sayısı: '+(currentData.groups||[]).length+' | Seçili kaynak grup: '+(currentData.monitoredGroupJids||[]).length;
+ targetSelect.onchange=()=>{root.innerHTML='';groups.filter(g=>g.id!==targetSelect.value).forEach(g=>{const label=document.createElement('label');label.style.display='block';label.style.padding='8px';const cb=document.createElement('input');cb.type='checkbox';cb.value=g.id;cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);label.append(cb,document.createTextNode(' '+g.subject));root.append(label);});};
+ document.getElementById('out').textContent='Botun bulunduğu grup sayısı: '+groups.length+' | Seçili kaynak grup: '+(currentData.monitoredGroupJids||[]).length;
 }
 async function saveGroups(){
  const groupJids=[...document.querySelectorAll('#groups input:checked')].map(x=>x.value);
- const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json','x-admin-password':document.getElementById('pw').value},body:JSON.stringify({groupJids})});
+ const targetGroupJid=document.getElementById('targetGroup').value;
+ const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json','x-admin-password':document.getElementById('pw').value},body:JSON.stringify({groupJids,targetGroupJid})});
  document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();
 }
 </script></html>`);
@@ -128,9 +137,14 @@ app.get("/api/qr", isAdmin, (req, res) => res.json({ qr: currentQrDataUrl, conne
 app.post("/api/monitored-groups", isAdmin, (req, res) => {
   const selected = Array.isArray(req.body?.groupJids) ? req.body.groupJids : [];
   const valid = new Set(data.groups.map(group => group.id));
+  const targetGroupJid = req.body?.targetGroupJid;
+  if (targetGroupJid && valid.has(targetGroupJid)) {
+    data.groupJid = targetGroupJid;
+    data.groupSubject = data.groups.find(group => group.id === targetGroupJid)?.subject || GROUP_NAME;
+  }
   data.monitoredGroupJids = [...new Set(selected.filter(id => valid.has(id) && id !== data.groupJid))];
   saveData();
-  res.json({ ok: true, monitoredGroupJids: data.monitoredGroupJids });
+  res.json({ ok: true, groupSubject: data.groupSubject || null, monitoredGroupJids: data.monitoredGroupJids });
 });
 
 app.listen(PORT, () => console.log("ARKON panel listening on", PORT));
