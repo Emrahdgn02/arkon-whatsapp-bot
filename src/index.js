@@ -76,16 +76,15 @@ function sanitizeForwardedJob(text) {
 }
 
 function jobFingerprintText(text) {
-  return String(text || "").split(/\\r?\\n/).filter(line => {
+  return String(text || "").split(/\r?\n/).filter(line => {
     const n = normalize(line);
     if (!n) return false;
-    if (/(?:https?:\\/\\/|www\\.|wa\\.me\\/|chat\\.whatsapp\\.com)/i.test(line)) return false;
-    if (/\\b(isi atan|is grubu|kaynak grup|arama yok|mesaj at|donus yoksa|donus yoksa is gitmistir)\\b/.test(n)) return false;
-    if (/\\b(iletisim|telefon|tel|whatsapp|numara)\\b/.test(n)) return false;
-    if (/\\b(0?5\\d{9}|90?5\\d{9})\\b/.test(n.replace(/\\D/g, ""))) return false;
+    if (/(https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com)/i.test(line)) return false;
+    if (/\b(isi atan|is grubu|kaynak grup|arama yok|mesaj at|donus yoksa)\b/.test(n)) return false;
+    if (/\b(iletisim|telefon|tel|whatsapp|numara)\b/.test(n)) return false;
+    if (/(?:\+?90[\s().-]*)?0?5\d{2}[\s().-]*\d{3}[\s().-]*\d{2}[\s().-]*\d{2}/.test(line)) return false;
     return true;
-  }).join(" ").replace(/(?:\\+?90[\\s().-]*)?0?5\\d{2}[\\s().-]*\\d{3}[\\s().-]*\\d{2}[\\s().-]*\\d{2}/g, " ")
-    .split(/\\s+/).join(" ").trim();
+  }).join(" ").replace(/\s+/g, " ").trim();
 }
 
 function createJobFingerprint(text) {
@@ -132,31 +131,62 @@ function isJobPost(text) {
   if (!raw) return false;
   if (parseJob(raw)) return true;
 
-  const lines = raw.split(/\\r?\\n/).map(line =>
-    line.replace(/^\\s*[>*_`~•▪️🔹📌]+\\s*/, "").replace(/[*_`~]/g, "").trim()
-  ).filter(Boolean);
   const normalizedText = normalize(raw);
-  const hasFare = /\\b\\d{2,}(?:[.,]\\d+)?\\s*(?:tl|₺)?\\s*\\+?\\s*(?:\\d{2,})?\\s*\\+?\\b/i.test(raw) ||
-    /\\b\\d{3,}\\s*(?:tl|₺)\\b/i.test(raw);
-  const hasDistance = /\\b\\d+(?:[.,]\\d+)?\\s*km\\b/i.test(raw);
-  const hasJobContext = /\\b(acil|kayitli|bayan|bay|vip|transfer|havalimani|havaalani|airport|saw|istanbul havalimani|semt ici|sehir ici|sehirler arasi|gidis donus|tek yon|al is|birakis|yolcu|musteri|personel|otel|ucus|sofor|surucu|is aktarimi)\\b/i.test(normalizedText);
-
-  // "Üsküdar Sarıyer 21 km 1400+400 kayıtlı bayan acil" gibi serbest biçimli ilanlar.
+  const hasFare = /\b\d{2,}(?:[.,]\d+)?\s*(?:tl|₺)?\s*\+?\s*(?:\d{2,})?\s*\+?\b/i.test(raw) ||
+    /\b\d{3,}\s*(?:tl|₺)\b/i.test(raw);
+  const hasDistance = /\b\d+(?:[.,]\d+)?\s*km\b/i.test(raw);
+  const hasJobContext = /\b(acil|kayitli|bayan|bay|vip|transfer|havalimani|havaalani|airport|saw|semt ici|sehir ici|sehirler arasi|gidis donus|tek yon|al is|birakis|yolcu|musteri|personel|otel|ucus|sofor|surucu|is aktarimi)\b/i.test(normalizedText);
   if (hasDistance && hasFare && hasJobContext) return true;
 
-  // "DARICA - SAW 800+" ve benzeri güzergâh + ücret ilanları.
-  const routeWithFare = lines.some(line =>
-    /[\\-–—→>]/.test(line) &&
-    /\\d{2,}/.test(line) &&
-    normalize(line).split(" ").filter(Boolean).length >= 3
+  const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const shortRoute = lines.some(line =>
+    /^.{2,}?\s*[-–—→>]\s*[\p{L}\d ().]+?\s+\d{2,}(?:[.,]\d+)?\s*\+?$/iu.test(line)
   );
-  if (routeWithFare) return true;
+  if (shortRoute) return true;
 
-  // Açık iş/transfer ifadesi varsa yanında güzergâh, ücret veya yolculuk detayı da bulunmalı.
-  const explicitJob = /\\b(is var|isimiz var|yeni is|is aktarimi|transfer|arac lazim|sofor lazim|surucu lazim)\\b/i.test(normalizedText);
-  const hasRouteOrTripDetail = /[\\-–—→>]/.test(raw) || hasDistance ||
-    /\\b(saw|havalimani|havaalani|airport|gidis|donus|semt ici|km)\\b/i.test(normalizedText);
+  const explicitJob = /\b(is var|isimiz var|yeni is|is aktarimi|transfer|arac lazim|sofor lazim|surucu lazim)\b/i.test(normalizedText);
+  const hasRouteOrTripDetail = /[-–—→>]/.test(raw) || hasDistance ||
+    /\b(saw|havalimani|havaalani|airport|gidis|donus|semt ici|km)\b/i.test(normalizedText);
   return explicitJob && (hasFare || hasRouteOrTripDetail);
+}
+
+function formatForwardedJob(raw, sourceGroup) {
+  const cleaned = String(raw || "").split(/\r?\n/).filter(line => {
+    const n = normalize(line);
+    if (!n) return false;
+    if (/(https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com)/i.test(line)) return false;
+    if (/\b(isi atan|is grubu|kaynak grup|arama yok|mesaj at|donus yoksa)\b/.test(n)) return false;
+    if (/(?:\+?90[\s().-]*)?0?5\d{2}[\s().-]*\d{3}[\s().-]*\d{2}[\s().-]*\d{2}/.test(line)) return false;
+    return true;
+  }).map(line => line.replace(/^[>*_~\s]+|[*_~]+$/g, "").trim()).filter(Boolean);
+
+  const parsed = parseJob(raw) || {};
+  let origin = parsed.origin || "";
+  let destination = parsed.destination || "";
+  let price = parsed.price || "";
+  if (!origin || !destination || !price) {
+    const routeLine = cleaned.find(line => /[-–—→>]/.test(line) && /\d{2,}/.test(line));
+    const match = routeLine && routeLine.match(/^(.+?)\s*[-–—→>]\s*(.+?)\s+(\d[\d.,]*\s*\+?)$/);
+    if (match) {
+      origin ||= match[1].trim();
+      destination ||= match[2].trim();
+      price ||= match[3].replace(/\s+/g, "");
+    }
+  }
+
+  const details = cleaned.filter(line => {
+    const n = normalize(line);
+    if (origin && destination && n.includes(normalize(origin)) && n.includes(normalize(destination))) return false;
+    if (/^(cikis|nereden|varis|nereye|ucret|fiyat)\s*[:=-]/.test(n)) return false;
+    return true;
+  });
+
+  const output = ["📥 ARKON İŞ AKTARIMI"];
+  if (origin || destination) output.push("📍 Güzergâh: " + (origin || "Belirtilmedi") + " → " + (destination || "Belirtilmedi"));
+  if (price) output.push("💰 Ücret: " + price);
+  if (details.length) output.push("📝 Detay: " + details.join(" · "));
+  output.push("📌 Kaynak Grup: " + (sourceGroup || "Kaynak grup"));
+  return output.join("\n");
 }
 
 function hasAdminSession(req) {
@@ -417,7 +447,7 @@ async function startWhatsApp() {
         data.jobs = data.jobs.slice(0, 1000);
         saveData();
 
-        const forwarded = "📥 ARKON İŞ AKTARIMI\\nKaynak grup: " + sourceJob.sourceGroup + "\\n\\n" + body;
+        const forwarded = formatForwardedJob(body, sourceJob.sourceGroup);
         await sock.sendMessage(data.groupJid, { text: forwarded });
         continue;
       }
