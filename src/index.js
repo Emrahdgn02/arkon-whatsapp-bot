@@ -364,7 +364,8 @@ async function startWhatsApp() {
     printQRInTerminal: false,
     browser: ["ARKON", "Chrome", "1.0.0"],
     markOnlineOnConnect: false,
-    syncFullHistory: false
+    syncFullHistory: false,
+    shouldSyncHistoryMessage: () => false
   });
 
   sock.ev.on("creds.update", saveCreds);
@@ -418,13 +419,8 @@ async function startWhatsApp() {
   });
 
   sock.ev.on("messages.upsert", async upsert => {
-    const { messages = [], type, requestId } = upsert || {};
+    const { messages = [], type } = upsert || {};
     if (type !== "notify") return;
-    // Ignore request-correlated synthetic/history upserts; live group notifications have no requestId.
-    if (requestId) {
-      console.warn("ARKON isteğe bağlı/geçmiş mesaj olayı atlandı.");
-      return;
-    }
     for (const message of messages) {
       try {
         if (!message.message || message.key?.fromMe) continue;
