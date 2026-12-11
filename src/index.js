@@ -464,7 +464,9 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <div id="groups"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
 </div>
 <pre id="out">Panel yükleniyor...</pre>
-<script src="/panel.js?v=20261211-2" defer></script></html>`);
+</details>
+<script src="/panel.js?v=20261211-3" onload="if(typeof loadData==='function')loadData()" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
+</body></html>`);
 });
 
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
