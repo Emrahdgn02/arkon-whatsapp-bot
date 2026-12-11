@@ -127,6 +127,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <div class="stat">Toplam ilan <b id="totalJobs">-</b></div>
  <div class="stat">Bugünkü ilan <b id="todayJobs">-</b></div>
  <div class="stat">Müsait sürücü <b id="freeDrivers">-</b></div>
+ <div class="stat">Dolu sürücü <b id="busyDrivers">-</b></div>
 </div>
 <div class="panel"><h2>Son iş ilanları</h2><input id="jobSearch" placeholder="İlanlarda ara..." oninput="renderJobs()"><div id="jobsList" class="muted">Henüz veri yok.</div></div>
 <div class="panel"><h2>Sürücü durumu</h2><div id="driversList" class="muted">Henüz veri yok.</div></div>
@@ -149,9 +150,10 @@ function renderDashboard(){
  el('totalJobs').textContent=jobs.length;
  el('todayJobs').textContent=jobs.filter(j=>(j.createdAt||'').slice(0,10)===today).length;
  el('freeDrivers').textContent=drivers.filter(d=>d.status==='BOŞ').length;
+ el('busyDrivers').textContent=drivers.filter(d=>d.status==='DOLU').length;
  renderJobs();
  el('driversList').innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(d=>
-  '<div class="item"><b>'+safe(d.name||'Sürücü')+'</b> <span class="pill">'+safe(d.status||'BİLİNMİYOR')+'</span><br><span class="muted">'+safe(d.district||'Konum yok')+' · '+safe(d.phone||'')+'</span></div>'
+  '<div class="item"><b>'+safe(d.name||'Sürücü')+'</b> <span class="pill">'+safe(d.status||'BİLİNMİYOR')+'</span><br><span class="muted">'+safe(d.district||'Konum yok')+' · '+safe(d.phone||'')+'</span><br><button onclick="setDriverStatus(\''+safe(d.phone)+'\',\'BOŞ\')">BOŞ yap</button><button class="secondary" onclick="setDriverStatus(\''+safe(d.phone)+'\',\'DOLU\')">DOLU yap</button></div>'
  ).join(''):'Henüz sürücü kaydı yok.';
 }
 function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -188,11 +190,31 @@ async function saveGroups(){
  const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json','x-admin-password':document.getElementById('pw').value},body:JSON.stringify({groupJids,targetGroupJid})});
  document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();
 }
+async function setDriverStatus(phone,status){
+ const r=await fetch('/api/driver-status',{method:'POST',headers:{'content-type':'application/json','x-admin-password':document.getElementById('pw').value},body:JSON.stringify({phone,status})});
+ const result=await r.json().catch(()=>({error:'İşlem başarısız'}));
+ document.getElementById('out').textContent=r.ok?'Sürücü durumu güncellendi: '+phone+' → '+status:(result.error||'İşlem başarısız');
+ if(r.ok) loadData();
+}
 </script></html>`);
 });
 
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
 app.get("/api/data", isAdmin, (req, res) => res.json({ ...data, botConnected: whatsappConnected }));
+app.post("/api/driver-status", isAdmin, (req, res) => {
+  const phone = String(req.body?.phone || "").replace(/\\D/g, "");
+  const status = req.body?.status;
+  if (!phone || !["BOŞ", "DOLU"].includes(status)) {
+    return res.status(400).json({ error: "Telefon veya durum geçersiz." });
+  }
+  const driver = data.drivers[phone];
+  if (!driver) return res.status(404).json({ error: "Sürücü bulunamadı." });
+  driver.status = status;
+  driver.updatedAt = new Date().toISOString();
+  data.events.unshift({ at: driver.updatedAt, type: status, phone, name: driver.name || "Sürücü", source: "Yönetim paneli" });
+  saveData();
+  res.json({ ok: true, phone, status });
+});
 app.get("/api/qr", isAdmin, (req, res) => res.json({ qr: currentQrDataUrl, connected: whatsappConnected }));
 app.post("/api/monitored-groups", isAdmin, (req, res) => {
   const selected = Array.isArray(req.body?.groupJids) ? req.body.groupJids : [];
