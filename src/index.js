@@ -67,7 +67,14 @@ function saveData() {
 }
 
 function normalize(value = "") {
-  return value
+  // WhatsApp grup adlarında kullanılan matematiksel kalın harfleri ASCII'ye çevir.
+  const plain = Array.from(String(value)).map(char => {
+    const cp = char.codePointAt(0);
+    if (cp >= 0x1D400 && cp <= 0x1D419) return String.fromCharCode(cp - 0x1D400 + 65);
+    if (cp >= 0x1D41A && cp <= 0x1D433) return String.fromCharCode(cp - 0x1D41A + 97);
+    return char;
+  }).join("");
+  return plain
     .toLocaleLowerCase("tr-TR")
     .replaceAll("ı", "i")
     .replaceAll("İ", "i")
