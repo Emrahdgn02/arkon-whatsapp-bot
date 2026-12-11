@@ -1,6 +1,7 @@
 require("dotenv").config();
 
 const fs = require("fs");
+const crypto = require("crypto");
 const path = require("path");
 const express = require("express");
 const pino = require("pino");
@@ -31,6 +32,11 @@ function loadData() {
 }
 
 const data = loadData();
+data.drivers ||= {};
+data.jobs ||= [];
+data.events ||= [];
+data.groups ||= [];
+data.monitoredGroupJids ||= [];
 
 function saveData() {
   fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
@@ -88,19 +94,40 @@ button{padding:12px 16px;border:0;border-radius:8px;background:#356bd6;color:whi
 pre{white-space:pre-wrap;background:#1c2431;padding:16px;border-radius:10px;overflow:auto}
 </style>
 <h1>ARKON Yönetim Paneli</h1>
-<p>Yönetim verilerini görmek için yönetici şifresini gir.</p>
-<input id="pw" type="password" placeholder="Yönetici şifresi"> <button onclick="loadData()">Göster</button>
-<pre id="out">Veriler burada görüntülenecek.</pre>
+<p>Yönetici şifresini girerek botun bulunduğu grupları görüntüle ve taranacak grupları seç.</p>
+<input id="pw" type="password" placeholder="Yönetici şifresi"> <button onclick="loadData()">Grupları getir</button>
+<div id="groups"></div><p><button onclick="saveGroups()">Seçimi kaydet</button></p><pre id="out">Henüz grup listesi yüklenmedi.</pre>
 <script>
+let currentData=null;
 async function loadData(){
  const r=await fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}});
- document.getElementById('out').textContent=await r.text();
+ if(!r.ok){document.getElementById('out').textContent=await r.text();return;}
+ currentData=await r.json();
+ const root=document.getElementById('groups'); root.innerHTML='';
+ (currentData.groups||[]).filter(g=>g.id!==currentData.groupJid).forEach(g=>{
+  const label=document.createElement('label'); label.style.display='block'; label.style.padding='8px';
+  const cb=document.createElement('input'); cb.type='checkbox'; cb.value=g.id; cb.checked=(currentData.monitoredGroupJids||[]).includes(g.id);
+  label.append(cb,document.createTextNode(' '+g.subject)); root.append(label);
+ });
+ document.getElementById('out').textContent='Botun bulunduğu grup sayısı: '+(currentData.groups||[]).length+' | Seçili kaynak grup: '+(currentData.monitoredGroupJids||[]).length;
+}
+async function saveGroups(){
+ const groupJids=[...document.querySelectorAll('#groups input:checked')].map(x=>x.value);
+ const r=await fetch('/api/monitored-groups',{method:'POST',headers:{'content-type':'application/json','x-admin-password':document.getElementById('pw').value},body:JSON.stringify({groupJids})});
+ document.getElementById('out').textContent=await r.text(); if(r.ok) loadData();
 }
 </script></html>`);
 });
 
 app.get("/health", (req, res) => res.json({ ok: true, bot: "ARKON" }));
 app.get("/api/data", isAdmin, (req, res) => res.json(data));
+app.post("/api/monitored-groups", isAdmin, (req, res) => {
+  const selected = Array.isArray(req.body?.groupJids) ? req.body.groupJids : [];
+  const valid = new Set(data.groups.map(group => group.id));
+  data.monitoredGroupJids = [...new Set(selected.filter(id => valid.has(id) && id !== data.groupJid))];
+  saveData();
+  res.json({ ok: true, monitoredGroupJids: data.monitoredGroupJids });
+});
 
 app.listen(PORT, () => console.log("ARKON panel listening on", PORT));
 
@@ -134,6 +161,7 @@ async function startWhatsApp() {
     if (connection === "open") {
       console.log("ARKON WhatsApp bağlantısı kuruldu.");
       const groups = await sock.groupFetchAllParticipating();
+      data.groups = Object.values(groups).map(g => ({ id: g.id, subject: g.subject || "İsimsiz grup" }));
       const target = Object.values(groups).find(g => normalize(g.subject) === normalize(GROUP_NAME));
       if (target) {
         data.groupJid = target.id;
@@ -160,7 +188,7 @@ async function startWhatsApp() {
       const isGroup = Boolean(jid && jid.endsWith("@g.us"));
       const isPrivate = Boolean(jid && jid.endsWith("@s.whatsapp.net"));
       if (!isGroup && !isPrivate) continue;
-      if (isGroup && (!data.groupJid || jid !== data.groupJid)) continue;
+      if (isGroup && (!data.groupJid || (jid !== data.groupJid && !data.monitoredGroupJids.includes(jid)))) continue;
 
       const text = message.message.conversation ||
         message.message.extendedTextMessage?.text ||
@@ -206,9 +234,23 @@ async function startWhatsApp() {
         continue;
       }
 
-      // Only job announcements from the selected group are processed below.
+      // Process job posts only in the target group or explicitly selected source groups.
       const job = parseJob(body);
       if (job) {
+        const sourceGroup = data.groups.find(group => group.id === jid);
+        if (jid !== data.groupJid) {
+          const fingerprint = crypto.createHash("sha256").update(normalize(body)).digest("hex");
+          if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
+          job.id = Date.now().toString();
+          job.fingerprint = fingerprint;
+          job.groupJid = jid;
+          job.sourceGroup = sourceGroup?.subject || "Kaynak grup";
+          data.jobs.unshift(job);
+          saveData();
+          const forwarded = "📥 ARKON İŞ AKTARIMI\nKaynak grup: " + job.sourceGroup + "\n\n" + body;
+          await sock.sendMessage(data.groupJid, { text: forwarded });
+          continue;
+        }
         job.id = Date.now().toString();
         job.groupJid = jid;
         data.jobs.unshift(job);
