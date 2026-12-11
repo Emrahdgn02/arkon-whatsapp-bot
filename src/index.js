@@ -395,7 +395,12 @@ async function startWhatsApp() {
       const isGroup = Boolean(jid && jid.endsWith("@g.us"));
       const isPrivate = Boolean(jid && jid.endsWith("@s.whatsapp.net"));
       if (!isGroup && !isPrivate) continue;
-      if (isGroup && (!data.groupJid || (jid !== data.groupJid && !data.monitoredGroupJids.includes(jid)))) continue;
+      if (isGroup) {
+        const knownGroup = data.groups.find(group => group.id === jid);
+        const selected = jid === data.groupJid || data.monitoredGroupJids.includes(jid);
+        console.log("ARKON GRUP MESAJI:", JSON.stringify({ group: knownGroup?.subject || "Bilinmeyen grup", jid, selected, target: jid === data.groupJid }));
+        if (!selected) continue;
+      }
 
       const text = message.message.conversation ||
         message.message.extendedTextMessage?.text ||
@@ -445,10 +450,16 @@ async function startWhatsApp() {
 
       // Kaynak gruplardan yalnızca iş/transfer ilanlarını aktar; sohbet mesajlarını ele.
       if (jid !== data.groupJid) {
-        if (!isJobPost(body)) continue;
         const sourceGroup = data.groups.find(group => group.id === jid);
+        if (!isJobPost(body)) {
+          console.log("ARKON İLAN FİLTRESİ REDDETTİ:", JSON.stringify({ group: sourceGroup?.subject || jid, sample: body.slice(0, 300) }));
+          continue;
+        }
         const fingerprint = createJobFingerprint(body);
-        if (data.jobs.some(existing => existing.fingerprint === fingerprint || (existing.raw && createJobFingerprint(existing.raw) === fingerprint))) continue;
+        if (data.jobs.some(existing => existing.fingerprint === fingerprint || (existing.raw && createJobFingerprint(existing.raw) === fingerprint))) {
+          console.log("ARKON TEKRAR İLANI ATLADI:", sourceGroup?.subject || jid);
+          continue;
+        }
 
         const sourceJob = {
           id: Date.now().toString(),
@@ -458,12 +469,17 @@ async function startWhatsApp() {
           groupJid: jid,
           sourceGroup: sourceGroup?.subject || "Kaynak grup"
         };
+        const forwarded = formatForwardedJob(body, sourceJob.sourceGroup);
+        try {
+          await sock.sendMessage(data.groupJid, { text: forwarded });
+          console.log("ARKON AKTARIM BAŞARILI:", JSON.stringify({ source: sourceJob.sourceGroup, target: data.groupSubject || data.groupJid }));
+        } catch (error) {
+          console.error("ARKON AKTARIM BAŞARISIZ:", JSON.stringify({ source: sourceJob.sourceGroup, target: data.groupSubject || data.groupJid, error: error?.message || String(error) }));
+          continue;
+        }
         data.jobs.unshift(sourceJob);
         data.jobs = data.jobs.slice(0, 1000);
         saveData();
-
-        const forwarded = formatForwardedJob(body, sourceJob.sourceGroup);
-        await sock.sendMessage(data.groupJid, { text: forwarded });
         continue;
       }
 
