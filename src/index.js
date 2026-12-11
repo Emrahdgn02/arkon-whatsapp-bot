@@ -345,7 +345,9 @@ async function startWhatsApp() {
         saveData();
         console.log("Hedef grup bulundu:", target.subject);
       } else {
-        console.log("Hedef grup bulunamadı. Bot numarasını gruba ekle:", data.groupSubject || GROUP_NAME);
+        data.groupJid = null;
+        data.groupSubject = null;
+        console.log("Hedef grup bulunamadı. Botu hedef gruba ekle veya panelden mevcut bir hedef grup seç:", GROUP_NAME);
       }
       saveData();
     }
