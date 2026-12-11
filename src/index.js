@@ -75,6 +75,23 @@ function sanitizeForwardedJob(text) {
   }).map(line => line.replace(/\b(?:\+?90[\s().-]*)?0?5\d{2}[\s().-]*\d{3}[\s().-]*\d{2}[\s().-]*\d{2}\b/g, "[iletişim bilgisi kaldırıldı]")).join("\n").trim();
 }
 
+function jobFingerprintText(text) {
+  return String(text || "").split(/\\r?\\n/).filter(line => {
+    const n = normalize(line);
+    if (!n) return false;
+    if (/(?:https?:\\/\\/|www\\.|wa\\.me\\/|chat\\.whatsapp\\.com)/i.test(line)) return false;
+    if (/\\b(isi atan|is grubu|kaynak grup|arama yok|mesaj at|donus yoksa|donus yoksa is gitmistir)\\b/.test(n)) return false;
+    if (/\\b(iletisim|telefon|tel|whatsapp|numara)\\b/.test(n)) return false;
+    if (/\\b(0?5\\d{9}|90?5\\d{9})\\b/.test(n.replace(/\\D/g, ""))) return false;
+    return true;
+  }).join(" ").replace(/(?:\\+?90[\\s().-]*)?0?5\\d{2}[\\s().-]*\\d{3}[\\s().-]*\\d{2}[\\s().-]*\\d{2}/g, " ")
+    .split(/\\s+/).join(" ").trim();
+}
+
+function createJobFingerprint(text) {
+  return crypto.createHash("sha256").update(normalize(jobFingerprintText(text))).digest("hex");
+}
+
 function parseJob(text) {
   const lines = text.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const firstLine = lines[0] || "";
@@ -385,7 +402,7 @@ async function startWhatsApp() {
       if (jid !== data.groupJid) {
         if (!isJobPost(body)) continue;
         const sourceGroup = data.groups.find(group => group.id === jid);
-        const fingerprint = crypto.createHash("sha256").update(jid + "|" + normalize(body)).digest("hex");
+        const fingerprint = createJobFingerprint(body);
         if (data.jobs.some(existing => existing.fingerprint === fingerprint)) continue;
 
         const sourceJob = {
