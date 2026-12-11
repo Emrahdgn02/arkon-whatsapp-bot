@@ -128,7 +128,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 <p class="muted">WhatsApp iş aktarımı ve sürücü yönetimi</p>
 <div class="panel">
  <input id="pw" type="password" placeholder="Yönetici şifresi">
- <button type="button" onclick="(async()=>{const o=document.getElementById('out');o.textContent='Giriş isteği gönderiliyor...';try{const r=await fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}});if(!r.ok){o.textContent='Sunucu yanıtı: '+r.status+' — '+await r.text();return;}const d=await r.json();o.textContent='Giriş başarılı. Grup sayısı: '+(d.groups||[]).length+' | Seçili kaynak grup: '+(d.monitoredGroupJids||[]).length;document.getElementById('connection').textContent=d.botConnected?'BAĞLI':'BAĞLI DEĞİL';document.getElementById('totalJobs').textContent=(d.jobs||[]).length;document.getElementById('freeDrivers').textContent=Object.values(d.drivers||{}).filter(x=>x.status==='BOŞ').length;document.getElementById('busyDrivers').textContent=Object.values(d.drivers||{}).filter(x=>x.status==='DOLU').length;if(typeof loadData==='function')loadData();}catch(e){o.textContent='Bağlantı hatası: '+e.message;}})()">Paneli yenile</button><button class="secondary" onclick="loadQr()">QR / bağlantı</button>
+ <button type="button" onclick="loadData()">Paneli yenile</button><button class="secondary" onclick="loadQr()">QR / bağlantı</button>
  <div id="qrbox"></div>
 </div>
 <div class="cards">
