@@ -239,6 +239,11 @@ function isJobPost(text) {
   if (hasDistance && hasFare && hasJobContext) return true;
 
   const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  // Slash veya yön emojisiyle yazılmış güzergâh + ücret ilanlarını da yakala.
+  const routeWithFare = lines.some(line =>
+    /(?:\/\/|\/|👉|➡️|→|[-–—])/.test(line) && /\d{2,}(?:[.,]\d+)?\s*\+/.test(line)
+  );
+  if (routeWithFare) return true;
   const shortRoute = lines.some(line =>
     /^.{2,}?\s*[-–—→>]\s*[\p{L}\d ().]+?\s+\d{2,}(?:[.,]\d+)?\s*\+?$/iu.test(line)
   );
