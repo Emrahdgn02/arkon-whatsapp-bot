@@ -129,7 +129,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 <p class="muted">WhatsApp iş aktarımı ve sürücü yönetimi</p>
 <div class="panel">
  <input id="pw" type="password" placeholder="Yönetici şifresi">
- <button id="refreshBtn" type="button" onclick="document.getElementById('out').textContent='Buton çalıştı, istek gönderiliyor...';loadData()">Paneli yenile</button><button id="qrBtn" class="secondary" type="button" onclick="loadQr()">QR / bağlantı</button>
+ <button id="refreshBtn" type="button" onclick="const o=document.getElementById('out');o.textContent='Sunucuya bağlanılıyor...';fetch('/api/data',{headers:{'x-admin-password':document.getElementById('pw').value}}).then(async r=>{const t=await r.text();o.textContent='Sunucu cevabı ('+r.status+'): '+t.slice(0,1500);if(r.ok){try{currentData=JSON.parse(t);renderDashboard();}catch(e){}}}).catch(e=>o.textContent='Bağlantı hatası: '+e.message)">Paneli yenile</button><button id="qrBtn" class="secondary" type="button" onclick="loadQr()">QR / bağlantı</button>
  <div id="qrbox"></div>
 </div>
 <div class="cards">
