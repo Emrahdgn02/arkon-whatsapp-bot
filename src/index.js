@@ -358,7 +358,7 @@ function safe(v){return String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&l
 function renderDashboard(){
  if(!currentData)return;
  const jobs=currentData.jobs||[], drivers=Object.values(currentData.drivers||{});
- const today=new Date().toISOString().slice(0,10);
+ const now=new Date(); const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
  el("connection").textContent=currentData.botConnected?"BAĞLI":"BAĞLI DEĞİL";
  el("connection").className=currentData.botConnected?"good":"bad";
  el("totalJobs").textContent=jobs.length;
@@ -483,7 +483,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <div id="groups" style="max-height:420px;overflow:auto"></div><p><button onclick="saveGroups()">Hedefi ve kaynak grupları kaydet</button></p>
 </details>
 <pre id="out">Panel yükleniyor...</pre>
-<script src="/panel.js?v=20261212-1" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
+<script src="/panel.js?v=20261212-2" onerror="document.getElementById('out').textContent='Panel kodu yüklenemedi'"></script>
 </body></html>`);
 });
 
