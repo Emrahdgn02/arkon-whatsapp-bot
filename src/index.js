@@ -157,47 +157,56 @@ async function startWhatsApp() {
     for (const message of messages) {
       if (!message.message || message.key.fromMe) continue;
       const jid = message.key.remoteJid;
-      if (!jid || !jid.endsWith("@g.us")) continue;
-      if (!data.groupJid || jid !== data.groupJid) continue;
+      const isGroup = Boolean(jid && jid.endsWith("@g.us"));
+      const isPrivate = Boolean(jid && jid.endsWith("@s.whatsapp.net"));
+      if (!isGroup && !isPrivate) continue;
+      if (isGroup && (!data.groupJid || jid !== data.groupJid)) continue;
 
       const text = message.message.conversation ||
         message.message.extendedTextMessage?.text ||
         message.message.imageMessage?.caption || "";
       if (!text.trim()) continue;
 
-      const sender = message.key.participant || message.key.remoteJid;
+      const sender = isGroup ? (message.key.participant || jid) : jid;
       const senderName = message.pushName || sender.split("@")[0];
       const phone = sender.split("@")[0];
       const body = text.trim();
       const normalized = normalize(body);
       const now = new Date().toISOString();
 
-      const availability = body.match(/^(.+?)\s+(boş|bos)$/i);
-      if (availability) {
-        const district = availability[1].trim();
-        data.drivers[phone] = {
-          phone, name: senderName, district,
-          districtKey: normalize(district),
-          status: "BOŞ",
-          updatedAt: now
-        };
-        data.events.unshift({ at: now, type: "BOŞ", phone, name: senderName, district });
-        saveData();
-        await sock.sendMessage(jid, { text: `ARKON: ${senderName}, ${district} için müsait olarak kaydedildin.` });
-        continue;
-      }
-
-      if (/^dolu$/i.test(normalized)) {
-        if (data.drivers[phone]) {
-          data.drivers[phone].status = "DOLU";
-          data.drivers[phone].updatedAt = now;
+      // Drivers manage availability by messaging ARKON privately.
+      if (isPrivate) {
+        const availability = body.match(/^(.+?)\s+(boş|bos)$/i);
+        if (availability) {
+          const district = availability[1].trim();
+          data.drivers[phone] = {
+            phone, name: senderName, district,
+            districtKey: normalize(district),
+            status: "BOŞ",
+            updatedAt: now
+          };
+          data.events.unshift({ at: now, type: "BOŞ", phone, name: senderName, district });
+          saveData();
+          await sock.sendMessage(jid, { text: `ARKON: ${senderName}, ${district} için müsait olarak kaydedildin. Dolu olduğunda sadece DOLU yaz.` });
+          continue;
         }
-        data.events.unshift({ at: now, type: "DOLU", phone, name: senderName });
-        saveData();
-        await sock.sendMessage(jid, { text: `ARKON: ${senderName}, dolu olarak işaretlendin.` });
+
+        if (/^dolu$/i.test(normalized)) {
+          if (data.drivers[phone]) {
+            data.drivers[phone].status = "DOLU";
+            data.drivers[phone].updatedAt = now;
+          }
+          data.events.unshift({ at: now, type: "DOLU", phone, name: senderName });
+          saveData();
+          await sock.sendMessage(jid, { text: `ARKON: ${senderName}, dolu olarak işaretlendin.` });
+          continue;
+        }
+
+        await sock.sendMessage(jid, { text: "ARKON: Müsait olmak için ilçe adı + BOŞ yaz. Örnek: Beylikdüzü BOŞ. Dolu olduğunda DOLU yaz." });
         continue;
       }
 
+      // Only job announcements from the selected group are processed below.
       const job = parseJob(body);
       if (job) {
         job.id = Date.now().toString();
