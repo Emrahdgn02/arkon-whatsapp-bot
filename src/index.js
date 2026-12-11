@@ -354,7 +354,7 @@ app.get("/admin-login", (req, res) => {
 app.get("/panel.js", isAdmin, (req, res) => {
   res.type("application/javascript").send(`let currentData=null;
 function el(id){return document.getElementById(id);}
-function safe(v){return String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));}
+function safe(v){return String(v??"").replace(/[&<>"]/g,c=>c==="&"?"&amp;":c==="<"?"&lt;":c===">"?"&gt;":"&quot;");}
 function renderDashboard(){
  if(!currentData)return;
  const jobs=currentData.jobs||[], drivers=Object.values(currentData.drivers||{});
