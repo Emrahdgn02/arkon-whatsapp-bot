@@ -62,29 +62,41 @@ function parseJob(text) {
   const firstLine = lines[0] || "";
   const job = { raw: text, createdAt: new Date().toISOString() };
 
-  // Kısa ilan biçimi: "DARICA - SAW 800+"
+  // Kısa ilan biçimi: "DARICA - SAW 800+"; alt satırlardaki iletişim bilgilerini de tara.
   const compact = firstLine.match(/^(.+?)\s*[-–—→>]\s*(.+?)\s+(\d[\d.,]*\s*\+?)$/i);
   if (compact) {
     job.origin = compact[1].trim();
     job.destination = compact[2].trim();
     job.price = compact[3].replace(/\s+/g, "");
-    return job;
+  } else {
+    const isJob = /^(iş|is)\s*(var|:)?$|^(yeni\s+iş|yeni\s+is)$/i.test(firstLine);
+    if (!isJob) return null;
+    for (const line of lines.slice(1)) {
+      const match = line.match(/^(çıkış|cikis|nereden|varış|varis|nereye|ücret|ucret|fiyat|iletişim|iletisim|telefon|tel|whatsapp)\s*[:=-]\s*(.+)$/i);
+      if (!match) continue;
+      const key = normalize(match[1]);
+      const value = match[2].trim();
+      if (["cikis", "nereden"].includes(key)) job.origin = value;
+      if (["varis", "nereye"].includes(key)) job.destination = value;
+      if (["ucret", "fiyat"].includes(key)) job.price = value;
+      if (["iletisim", "telefon", "tel", "whatsapp"].includes(key)) job.contact = value;
+    }
   }
 
-  const isJob = /^(iş|is)\s*(var|:)?$|^(yeni\s+iş|yeni\s+is)$/i.test(firstLine);
-  if (!isJob) return null;
-
-  for (const line of lines.slice(1)) {
-    const match = line.match(/^(çıkış|cikis|nereden|varış|varis|nereye|ücret|ucret|fiyat|iletişim|iletisim)\s*[:=-]\s*(.+)$/i);
-    if (!match) continue;
-    const key = normalize(match[1]);
-    const value = match[2].trim();
-    if (["cikis", "nereden"].includes(key)) job.origin = value;
-    if (["varis", "nereye"].includes(key)) job.destination = value;
-    if (["ucret", "fiyat"].includes(key)) job.price = value;
-    if (["iletisim"].includes(key)) job.contact = value;
-  }
+  // İletişim satırındaki numarayı önceliklendir.
+  const contactText = job.contact || lines.find(line => /(?:iletişim|iletisim|telefon|tel|whatsapp)\s*[:=-]/i.test(line)) || "";
+  const contactMatch = contactText.match(/(?:\+?\d[\d\s().-]{7,}\d)/);
+  if (contactMatch) job.contactPhone = contactMatch[0].replace(/\D/g, "");
   return job;
+}
+
+function normalizePhone(value) {
+  let digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("0") && digits.length === 11) digits = "90" + digits.slice(1);
+  else if (digits.length === 10) digits = "90" + digits;
+  if (digits.length < 10 || digits.length > 15) return "";
+  return digits;
 }
 
 function isAdmin(req, res, next) {
@@ -351,7 +363,12 @@ async function startWhatsApp() {
           job.sourceGroup = sourceGroup?.subject || "Kaynak grup";
           data.jobs.unshift(job);
           saveData();
-          const forwarded = "📥 ARKON İŞ AKTARIMI\nKaynak grup: " + job.sourceGroup + "\n\n" + body;
+          const senderPhone = normalizePhone(phone);
+          const contactPhone = normalizePhone(job.contactPhone) || senderPhone;
+          const contactLine = contactPhone
+            ? "\n📲 İletişim: https://wa.me/" + contactPhone
+            : "\n📲 İletişim numarası alınamadı; ilan sahibinden numara istenmeli.";
+          const forwarded = "📥 ARKON İŞ AKTARIMI\nKaynak grup: " + job.sourceGroup + "\n\n" + body + contactLine;
           await sock.sendMessage(data.groupJid, { text: forwarded });
           continue;
         }
