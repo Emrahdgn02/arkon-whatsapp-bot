@@ -128,7 +128,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 <p class="muted">WhatsApp iş aktarımı ve sürücü yönetimi</p>
 <div class="panel">
  <input id="pw" type="password" placeholder="Yönetici şifresi">
- <button type="button" onclick="loadData()">Paneli yenile</button><button class="secondary" onclick="loadQr()">QR / bağlantı</button>
+ <button id="refreshBtn" type="button">Paneli yenile</button><button id="qrBtn" class="secondary" type="button">QR / bağlantı</button>
  <div id="qrbox"></div>
 </div>
 <div class="cards">
@@ -149,6 +149,8 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
 <pre id="out">Yönetici şifresini girip Paneli yenile.</pre>
 <script>
 let currentData=null;
+document.getElementById('refreshBtn').addEventListener('click', loadData);
+document.getElementById('qrBtn').addEventListener('click', loadQr);
 function el(id){return document.getElementById(id);}
 function renderDashboard(){
  if(!currentData)return;
