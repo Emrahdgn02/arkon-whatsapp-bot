@@ -177,28 +177,46 @@ function jobMatchesDistrict(job, districtKey) {
 
 async function notifyDriverAboutMatchingJobs(driver) {
   if (!driver?.phone || driver.status !== "BOŞ" || !driver.districtKey || !activeSocket) return;
-  const jid = driver.phone.replace(/\\D/g, "") + "@s.whatsapp.net";
+  const jid = String(driver.phone).replace(/\D/g, "") + "@s.whatsapp.net";
   for (const job of data.jobs) {
     if (!jobMatchesDistrict(job, driver.districtKey)) continue;
     job.notifiedDriverPhones ||= [];
     if (job.notifiedDriverPhones.includes(driver.phone)) continue;
     try {
-      await activeSocket.sendMessage(jid, { text: "📍 BÖLGENİZE UYGUN İŞ BULUNDU\\n" + (job.raw || "") + "\\n\\nKaynak grup: " + (job.sourceGroup || "Kaynak grup") });
+      await activeSocket.sendMessage(jid, {
+        text: "📍 BÖLGENİZE UYGUN İŞ BULUNDU\n" + (job.raw || "") +
+          "\n\nKaynak grup: " + (job.sourceGroup || "Kaynak grup")
+      });
       job.notifiedDriverPhones.push(driver.phone);
+      const now = new Date().toISOString();
+      const driverName = driver.name || "Şoför";
+      const route = (job.origin || "Çıkış belirtilmedi") + " → " + (job.destination || "Varış belirtilmedi");
+      data.events.unshift({
+        at: now, type: "İLÇE İŞ EŞLEŞMESİ", phone: driver.phone,
+        name: driverName, district: driver.district || driver.districtKey,
+        jobId: job.id, job: route, sourceGroup: job.sourceGroup || "Kaynak grup"
+      });
+      if (data.groupJid) {
+        await activeSocket.sendMessage(data.groupJid, {
+          text: "📍 İLÇE İŞ EŞLEŞMESİ\nŞoför: " + driverName +
+            "\nBölge: " + (driver.district || driver.districtKey) +
+            "\nİş: " + route +
+            "\nÜcret: " + (job.price || "Belirtilmedi") +
+            "\nİş özelden iletildi."
+        });
+      }
       saveData();
     } catch (error) {
-      console.error("Şoföre eşleşen iş gönderilemedi:", driver.phone, error?.message || error);
+      console.error("Şoföre eşleşen iş bildirimi gönderilemedi:", driver.phone, error?.message || error);
     }
   }
 }
-
 async function notifyAvailableDriversAboutJob(job) {
   if (!job || !activeSocket) return;
   for (const driver of Object.values(data.drivers)) {
     if (driver.status === "BOŞ" && jobMatchesDistrict(job, driver.districtKey)) {
       await notifyDriverAboutMatchingJobs(driver);
-    }
-  }
+    }  }
 }
 
 function isJobPost(text) {
@@ -338,7 +356,7 @@ function renderDashboard(){
  el("todayJobs").textContent=jobs.filter(j=>(j.createdAt||"").slice(0,10)===today).length;
  el("freeDrivers").textContent=drivers.filter(d=>d.status==="BOŞ").length;
  el("busyDrivers").textContent=drivers.filter(d=>d.status==="DOLU").length;
- renderJobs(); renderLeads();
+ renderJobs(); renderLeads(); renderEvents();
  el("driversList").innerHTML=drivers.length?drivers.sort((a,b)=>(a.name||"").localeCompare(b.name||"")).map(d=>'<div class="item"><b>'+safe(d.name||"Şoför")+'</b> <span class="pill">'+safe(d.status||"BİLİNMİYOR")+'</span><br><span class="muted">'+safe(d.district||"Konum yok")+' · '+safe(d.phone||"")+'</span><br><button onclick="setDriverStatus(\''+safe(d.phone)+'\',\'BOŞ\')">BOŞ yap</button><button class="secondary" onclick="setDriverStatus(\''+safe(d.phone)+'\',\'DOLU\')">DOLU yap</button></div>').join(""):"Henüz sürücü kaydı yok.";
 }
 function renderLeads(){
@@ -351,6 +369,11 @@ function renderJobs(){
  const q=(el("jobSearch")?.value||"").toLocaleLowerCase("tr-TR");
  const jobs=(currentData.jobs||[]).filter(j=>[j.origin,j.destination,j.price,j.sourceGroup,j.raw].join(" ").toLocaleLowerCase("tr-TR").includes(q)).slice(0,30);
  el("jobsList").innerHTML=jobs.length?jobs.map(j=>'<div class="item"><b>'+safe(j.origin||"Çıkış belirtilmedi")+' → '+safe(j.destination||"Varış belirtilmedi")+'</b> <span class="pill">'+safe(j.price||"Ücret yok")+'</span><br><span class="muted">'+safe(j.sourceGroup||"Hedef grup")+'</span><div>'+safe((j.raw||"").slice(0,260))+'</div></div>').join(""):"Aramayla eşleşen ilan yok.";
+}
+function renderEvents(){
+ if(!currentData)return;
+ const events=(currentData.events||[]).filter(e=>e.type==="İLÇE İŞ EŞLEŞMESİ").slice(0,30);
+ el("matchEvents").innerHTML=events.length?events.map(e=>'<div class="item"><b>'+safe(e.name||"Şoför")+'</b> <span class="pill">ÖZELDEN GÖNDERİLDİ</span><br><span class="muted">'+safe(e.district||"Bölge yok")+' · '+safe(e.phone||"")+'</span><br>'+safe(e.job||"İş bilgisi yok")+'<br><span class="muted">'+safe(e.sourceGroup||"Kaynak grup")+' · '+safe(e.at||"")+'</span></div>').join(""):"Henüz ilçe eşleşmesi yok.";
 }
 async function registerDriver(){
  const name=el("driverName").value.trim(),phone=el("driverPhone").value.trim();
@@ -397,8 +420,7 @@ loadData();`);
 });
  
 app.get("/", (req, res) => {
-  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-  if (!hasAdminSession(req)) return res.type("html").send('<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARKON Giriş</title><body style="font:16px Arial;background:#0d121b;color:#eef2f8;max-width:420px;margin:15vh auto;padding:20px"><h1 style="color:#9bbcff">ARKON</h1><p>Yönetim paneline giriş</p><form method="post" action="/admin-login"><input name="password" type="password" required autofocus autocomplete="current-password" placeholder="Yönetici şifresi" style="padding:14px;width:92%;margin:8px 0;background:#151e2c;color:white;border:1px solid #344158;border-radius:8px"><button type="submit" style="padding:13px 20px;background:#356bd6;color:white;border:0;border-radius:8px;width:100%">Giriş yap</button></form></body></html>');
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");  if (!hasAdminSession(req)) return res.type("html").send('<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARKON Giriş</title><body style="font:16px Arial;background:#0d121b;color:#eef2f8;max-width:420px;margin:15vh auto;padding:20px"><h1 style="color:#9bbcff">ARKON</h1><p>Yönetim paneline giriş</p><form method="post" action="/admin-login"><input name="password" type="password" required autofocus autocomplete="current-password" placeholder="Yönetici şifresi" style="padding:14px;width:92%;margin:8px 0;background:#151e2c;color:white;border:1px solid #344158;border-radius:8px"><button type="submit" style="padding:13px 20px;background:#356bd6;color:white;border:0;border-radius:8px;width:100%">Giriş yap</button></form></body></html>');
   res.type("html").send(`<!doctype html>
 <html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ARKON Yönetim</title>
@@ -430,6 +452,7 @@ pre{white-space:pre-wrap;background:#101722;padding:13px;border-radius:10px;over
  <div class="stat">Dolu sürücü <b id="busyDrivers">-</b></div>
 </div>
 <div class="panel"><h2>Şoför talepleri</h2><p class="muted">V yazan şoförler burada görünür. Atama için tek dokunuş yeterli.</p><div id="leadsList" class="muted">Henüz talep yok.</div></div>
+<div class="panel"><h2>İlçe iş eşleşmeleri</h2><p class="muted">Özelden gönderilen eşleşmeler burada görünür.</p><div id="matchEvents" class="muted">Henüz ilçe eşleşmesi yok.</div></div>
 <details class="panel"><summary style="cursor:pointer;font-weight:700;color:#dce7fb">İş ilanları</summary><input id="jobSearch" placeholder="İlanlarda ara..." oninput="renderJobs()"><div id="jobsList" class="muted">Henüz veri yok.</div></details>
 <details class="panel"><summary style="cursor:pointer;font-weight:700;color:#dce7fb">Şoför listesi / kayıt</summary><p><input id="driverName" placeholder="Şoför adı"><input id="driverPhone" placeholder="Telefon (05...)"><button onclick="registerDriver()">Şoförü kaydet</button></p><div id="driversList" class="muted">Henüz veri yok.</div></details>
 <details class="panel">
@@ -597,8 +620,7 @@ async function startWhatsApp() {
       const loggedOut = code === DisconnectReason.loggedOut;
       console.error("WhatsApp bağlantısı kapandı:", JSON.stringify({
         statusCode: code || null,
-        loggedOut,
-        reason: lastDisconnect?.error?.message || "Bilinmeyen bağlantı kesilmesi"
+        loggedOut,        reason: lastDisconnect?.error?.message || "Bilinmeyen bağlantı kesilmesi"
       }));
       if (loggedOut) {
         // Quarantine the logged-out credentials instead of deleting them.
